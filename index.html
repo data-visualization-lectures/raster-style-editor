@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ラスター可視化ラボ｜標高</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css">
+<style>
+:root{
+  --bg:#f7f6f2; --panel:#ffffff; --ink:#1c1b19; --sub:#5e5b55; --line:#b9b5ab; --soft:#e6e3db; --accent:#0b6e8a; --code:#f0eee8;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#151617; --panel:#1e2022; --ink:#ecebe7; --sub:#a5a39d; --line:#5d5f62; --soft:#303335; --accent:#6cc4dc; --code:#17191a; }
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 440px;grid-template-rows:100%}
+#mapwrap{position:relative;min-width:0}
+#map{position:absolute;inset:0;background:var(--soft)}
+#panel{background:var(--panel);border-left:1px solid var(--soft);overflow-y:auto;padding:20px 22px 40px}
+h1{font-size:20px;margin:0 0 2px;letter-spacing:.02em}
+.lead{color:var(--sub);font-size:14px;margin:0 0 14px}
+.tabs{display:flex;gap:6px;margin:0 0 6px}
+.tabs span{font-size:13px;padding:3px 10px;border:1px solid var(--soft);border-radius:999px;color:var(--sub)}
+.tabs span.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+section{border-top:1px solid var(--soft);padding:16px 0 6px}
+.sechead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h2{font-size:17px;margin:0}
+.what{color:var(--sub);font-size:13.5px;margin:4px 0 12px}
+.row{margin:0 0 14px}
+.row.off{opacity:.38}
+.lab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14.5px}
+.lab output{font-variant-numeric:tabular-nums;font-weight:600}
+.hint{color:var(--sub);font-size:12.5px;margin:2px 0 0}
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--sub);cursor:pointer;user-select:none}
+.switch input{width:18px;height:18px;accent-color:var(--ink);margin:0}
+select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+select{width:100%;margin-top:4px}
+button{cursor:pointer}
+button:hover{border-color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:13.5px;padding:4px 10px}
+.chips button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.colors{display:flex;gap:14px;flex-wrap:wrap}
+.colors label{font-size:13.5px;display:flex;align-items:center;gap:6px}
+input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:4px;background:none}
+
+/* 1点を選ぶスライダー */
+.seek{-webkit-appearance:none;appearance:none;background:transparent;height:28px;margin:0;cursor:ew-resize;width:100%;display:block}
+.seek::-webkit-slider-runnable-track{height:2px;background:var(--line);border-radius:1px}
+.seek::-moz-range-track{height:2px;background:var(--line);border-radius:1px}
+.seek::-moz-range-progress{background:transparent}
+.seek::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-9px;border:3px solid var(--panel);border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+.seek::-moz-range-thumb{width:14px;height:14px;border:3px solid var(--panel);border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+
+/* 区間を選ぶスライダー（2つのつまみのあいだを塗る） */
+.span{position:relative;height:28px}
+.span .rail,.span .fill{position:absolute;top:13px;height:2px;border-radius:1px}
+.span .rail{left:0;right:0;background:var(--line)}
+.span .fill{background:var(--ink);height:4px;top:12px}
+.span input{position:absolute;inset:0;width:100%;height:28px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;pointer-events:none}
+.span input::-webkit-slider-runnable-track{height:2px;background:transparent}
+.span input::-moz-range-track{height:2px;background:transparent}
+.span input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;cursor:ew-resize;width:20px;height:20px;margin-top:-9px;border:3px solid var(--panel);border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+.span input::-moz-range-thumb{pointer-events:auto;cursor:ew-resize;width:14px;height:14px;border:3px solid var(--panel);border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+
+#legend{position:absolute;left:14px;bottom:30px;background:var(--panel);border:1px solid var(--soft);border-radius:8px;padding:8px 12px 6px;font-size:13px;min-width:240px}
+#legend .bar{height:14px;border-radius:3px;border:1px solid var(--soft)}
+#legend .ticks{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;color:var(--sub);margin-top:2px}
+#status{position:absolute;left:14px;top:12px;background:var(--panel);border:1px solid var(--soft);border-radius:8px;padding:4px 10px;font-size:13px;font-variant-numeric:tabular-nums}
+
+.codetabs{display:flex;gap:6px;margin:0 0 8px}
+pre{background:var(--code);border:1px solid var(--soft);border-radius:8px;padding:10px 12px;font:12.5px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;max-height:320px;overflow:auto;margin:0;white-space:pre;tab-size:2}
+.copyrow{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px;color:var(--sub)}
+footer{color:var(--sub);font-size:12px;border-top:1px solid var(--soft);padding-top:12px;margin-top:10px}
+footer a{color:inherit}
+@media (max-width:900px){body{grid-template-columns:1fr;grid-template-rows:55% 45%}#panel{border-left:0;border-top:1px solid var(--soft)}}
+</style>
+</head>
+<body>
+<div id="mapwrap">
+  <div id="map"></div>
+  <div id="status" aria-live="polite">読み込み中…</div>
+  <div id="legend" hidden>
+    <div>標高（m）</div>
+    <div class="bar" id="legbar"></div>
+    <div class="ticks" id="legticks"></div>
+  </div>
+</div>
+
+<aside id="panel">
+  <div class="tabs"><span class="on">標高</span><span>単バンド（準備中）</span><span>衛星画像（準備中）</span></div>
+  <h1>ラスター可視化ラボ</h1>
+  <p class="lead">つまみを動かして見た目を決め、その設定を MapLibre のコードとして持ち出します。</p>
+
+  <section>
+    <h2>場所</h2>
+    <p class="what">地形の性格が違う場所で、同じ設定がどう見えるかを比べます。</p>
+    <div class="chips" id="places"></div>
+  </section>
+
+  <section id="sec-relief">
+    <div class="sechead"><h2>段彩</h2><label class="switch"><input type="checkbox" id="relief-on" checked>表示</label></div>
+    <p class="what">標高の値に色を割り当てます。どの範囲に色を使うかで、見える地形が変わります。</p>
+    <div class="row">
+      <div class="lab"><span>配色</span></div>
+      <select id="relief-ramp" aria-label="配色"></select>
+      <label class="switch" style="margin-top:6px"><input type="checkbox" id="relief-rev">色の順を逆にする</label>
+    </div>
+    <div class="row">
+      <div class="lab"><span>色を割り当てる標高の範囲</span><output id="o-range"></output></div>
+      <div class="span" id="range">
+        <div class="rail"></div><div class="fill"></div>
+        <input type="range" id="relief-min" min="0" max="4000" step="10" aria-label="範囲の下限">
+        <input type="range" id="relief-max" min="0" max="4000" step="10" aria-label="範囲の上限">
+      </div>
+      <p class="hint">範囲の外は、端の色で塗りつぶされます。海と欠測は 0m として扱います。</p>
+    </div>
+    <div class="row">
+      <div class="lab"><span>色の変わり方</span></div>
+      <div class="chips" id="relief-mode">
+        <button data-v="continuous">なめらか</button><button data-v="discrete">段階に区切る</button>
+      </div>
+    </div>
+    <div class="row" id="row-classes">
+      <div class="lab"><span>段階の数</span><output id="o-classes"></output></div>
+      <input class="seek" type="range" id="relief-classes" min="2" max="12" step="1" aria-label="段階の数">
+    </div>
+    <div class="row">
+      <div class="lab"><span>不透明度</span><output id="o-ropacity"></output></div>
+      <input class="seek" type="range" id="relief-opacity" min="0" max="1" step="0.05" aria-label="段彩の不透明度">
+    </div>
+  </section>
+
+  <section id="sec-hill">
+    <div class="sechead"><h2>陰影</h2><label class="switch"><input type="checkbox" id="hill-on" checked>表示</label></div>
+    <p class="what">光を当てたときの明暗で、斜面の向きと傾きを見せます。</p>
+    <div class="row">
+      <div class="lab"><span>計算方式</span></div>
+      <select id="hill-method" aria-label="陰影の計算方式">
+        <option value="standard">standard</option><option value="basic">basic</option><option value="combined">combined</option><option value="igor">igor</option><option value="multidirectional">multidirectional</option>
+      </select>
+      <p class="hint" id="method-doc"></p>
+    </div>
+    <div class="row">
+      <div class="lab"><span>光源の方位</span><output id="o-dir"></output></div>
+      <input class="seek" type="range" id="hill-dir" min="0" max="359" step="1" aria-label="光源の方位">
+      <p class="hint">0°が北、90°が東。地図では北西（315°）から当てるのが慣例です。</p>
+    </div>
+    <div class="row" id="row-alt">
+      <div class="lab"><span>光源の高さ</span><output id="o-alt"></output></div>
+      <input class="seek" type="range" id="hill-alt" min="0" max="90" step="1" aria-label="光源の高さ">
+      <p class="hint">0°が地平線、90°が真上。低いほど影が長く、起伏が強く出ます。</p>
+    </div>
+    <div class="row">
+      <div class="lab"><span>陰影の強さ</span><output id="o-exag"></output></div>
+      <input class="seek" type="range" id="hill-exag" min="0" max="1" step="0.05" aria-label="陰影の強さ">
+    </div>
+    <div class="row">
+      <div class="lab"><span>色</span></div>
+      <div class="colors">
+        <label><input type="color" id="hill-shadow">影</label>
+        <label><input type="color" id="hill-highlight">光</label>
+        <label id="lab-accent"><input type="color" id="hill-accent">急斜面の強調</label>
+      </div>
+    </div>
+    <div class="row">
+      <label class="switch"><input type="checkbox" id="hill-anchor">地図を回しても、光源を画面の上に対して固定する</label>
+    </div>
+  </section>
+
+  <section id="sec-terrain">
+    <div class="sechead"><h2>立体</h2><label class="switch"><input type="checkbox" id="terrain-on">表示</label></div>
+    <p class="what">標高を実際の高さとして持ち上げます。右ドラッグ（または Ctrl＋ドラッグ）で傾けられます。</p>
+    <div class="row" id="row-texag">
+      <div class="lab"><span>高さの強調</span><output id="o-texag"></output></div>
+      <input class="seek" type="range" id="terrain-exag" min="0.5" max="4" step="0.1" aria-label="高さの強調">
+      <p class="hint">1.0 が実寸です。</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sechead"><h2>地図を重ねる</h2><label class="switch"><input type="checkbox" id="base-on">表示</label></div>
+    <p class="what">場所の確認用に、地理院の淡色地図を上に重ねます。</p>
+    <div class="row" id="row-bopacity">
+      <div class="lab"><span>不透明度</span><output id="o-bopacity"></output></div>
+      <input class="seek" type="range" id="base-opacity" min="0" max="1" step="0.05" aria-label="淡色地図の不透明度">
+    </div>
+  </section>
+
+  <section>
+    <h2>コードとして持ち出す</h2>
+    <p class="what">いまの見た目を、そのまま動く MapLibre GL JS のコードにします。</p>
+    <div class="codetabs chips" id="codetabs">
+      <button data-v="layers" class="on">レイヤー定義</button><button data-v="full">ページ全体</button>
+    </div>
+    <pre id="code" tabindex="0"></pre>
+    <div class="copyrow"><button id="copy">コピー</button><span id="copied" aria-live="polite"></span><button id="reset" style="margin-left:auto">初期値に戻す</button></div>
+  </section>
+
+  <footer>
+    標高：<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院 標高タイル（dem_png）</a>／
+    描画：MapLibre GL JS 6.21.0
+  </footer>
+</aside>
+
+<script type="module">
+import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
+
+const GSI_DEM = 'https://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png';
+const GSI_PALE = 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png';
+const GSI_ATTR = '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>';
+
+const RAMPS = {
+  terrain:{name:'地形（緑→茶→白）',c:['#2f6b4f','#7fae6b','#dcd58c','#c79a5e','#8a6548','#b8aaa1','#ffffff']},
+  viridis:{name:'viridis（紫→緑→黄）',c:['#440154','#3b528b','#21918c','#5ec962','#fde725']},
+  blues:{name:'黄→緑→青',c:['#ffffd9','#c7e9b4','#41b6c4','#225ea8','#081d58']},
+  heat:{name:'黄→橙→赤',c:['#ffffb2','#fecc5c','#fd8d3c','#e31a1c','#800026']},
+  gray:{name:'灰（暗→明）',c:['#1a1a1a','#f5f5f5']},
+  paper:{name:'紙の色（陰影を主役に）',c:['#f3efe4','#e9e2d0']}
+};
+const METHOD_DOC = {
+  standard:'MapLibre の従来方式。影・光・急斜面の強調の3色で描きます。',
+  basic:'光と面のなす角だけで明るさを決める素直な方式。gdaldem の既定に近い結果です。',
+  combined:'傾きが大きいほど陰影を強くします。gdaldem の -combined に近い結果です。',
+  igor:'下に敷いた色や地図をなるべく濁らせない方式。gdaldem の -igor に近い結果です。',
+  multidirectional:'複数の方向から光を当てます。ここでは指定した方位を中心に4方向へ広げています。'
+};
+const PLACES = [
+  {name:'富士山',center:[138.7274,35.3606],zoom:10.6,range:[0,3800]},
+  {name:'阿蘇',center:[131.085,32.885],zoom:10.3,range:[0,1600]},
+  {name:'立山・黒部',center:[137.62,36.58],zoom:10.2,range:[300,3000]},
+  {name:'桜島',center:[130.657,31.585],zoom:11.3,range:[0,1100]},
+  {name:'神山町',center:[134.35,33.967],zoom:11.2,range:[0,1500]},
+  {name:'関東平野',center:[139.75,35.75],zoom:9.2,range:[0,300]}
+];
+const DEFAULTS = {
+  place:0,
+  relief:{on:true,ramp:'terrain',rev:false,min:0,max:3800,mode:'continuous',classes:8,opacity:1},
+  hill:{on:true,method:'standard',dir:315,alt:45,exag:0.5,shadow:'#000000',highlight:'#ffffff',accent:'#000000',viewport:false},
+  terrain:{on:false,exag:1.5},
+  base:{on:false,opacity:0.5}
+};
+let S = structuredClone(DEFAULTS);
+const MINGAP = 50;
+
+/* ---- 地理院標高タイル → Terrarium 形式 ---- */
+maplibregl.addProtocol('gsidem', async (params, abortController) => {
+  const res = await fetch(params.url.replace('gsidem://', ''), {signal: abortController.signal});
+  if (!res.ok) throw new Error('tile ' + res.status);
+  const bmp = await createImageBitmap(await res.blob(), {colorSpaceConversion:'none', premultiplyAlpha:'none'});
+  const cv = new OffscreenCanvas(bmp.width, bmp.height);
+  const ctx = cv.getContext('2d', {willReadFrequently:true});
+  ctx.drawImage(bmp, 0, 0);
+  const img = ctx.getImageData(0, 0, bmp.width, bmp.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const x = d[i] * 65536 + d[i + 1] * 256 + d[i + 2];
+    const h = x === 8388608 ? 0 : (x < 8388608 ? x : x - 16777216) * 0.01; // 無効値は 0m
+    const v = h + 32768;
+    d[i] = Math.floor(v / 256); d[i + 1] = Math.floor(v) % 256; d[i + 2] = Math.floor((v - Math.floor(v)) * 256); d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return {data: await (await cv.convertToBlob({type:'image/png'})).arrayBuffer()};
+});
+
+/* ---- 色 ---- */
+const hex2rgb = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
+const rgb2hex = a => '#' + a.map(v => Math.round(v).toString(16).padStart(2,'0')).join('');
+function rampColors(){ const c = RAMPS[S.relief.ramp].c.slice(); return S.relief.rev ? c.reverse() : c; }
+function sample(cols, t){
+  const p = Math.min(Math.max(t,0),1) * (cols.length - 1), i = Math.min(Math.floor(p), cols.length - 2), f = p - i;
+  const a = hex2rgb(cols[i]), b = hex2rgb(cols[i+1]);
+  return rgb2hex(a.map((v,k) => v + (b[k]-v)*f));
+}
+const r1 = v => Math.round(v * 10) / 10;
+
+/* ---- 設定 → MapLibre の値 ---- */
+function reliefStops(){
+  const cols = rampColors(), {min,max,mode,classes:n} = S.relief, out = [];
+  if (mode === 'continuous') {
+    cols.forEach((c,i) => out.push([r1(min + (max-min) * i/(cols.length-1)), c]));
+  } else {
+    for (let i = 0; i < n; i++) {
+      const c = sample(cols, n === 1 ? 0 : i/(n-1));
+      const lo = min + (max-min) * i/n, hi = min + (max-min) * (i+1)/n;
+      out.push([r1(lo), c]);
+      out.push([r1(hi) - (i < n-1 ? 0.1 : 0), c]);
+    }
+  }
+  return out;
+}
+function reliefExpr(){ return ['interpolate',['linear'],['elevation'], ...reliefStops().flat()]; }
+function hillPaint(){
+  const h = S.hill, multi = h.method === 'multidirectional';
+  const p = {
+    'hillshade-method': h.method,
+    'hillshade-illumination-direction': multi ? [0,90,180,270].map(o => (h.dir + o) % 360) : h.dir,
+    'hillshade-illumination-anchor': h.viewport ? 'viewport' : 'map',
+    'hillshade-exaggeration': h.exag,
+    'hillshade-shadow-color': multi ? [h.shadow,h.shadow,h.shadow,h.shadow] : h.shadow,
+    'hillshade-highlight-color': multi ? [h.highlight,h.highlight,h.highlight,h.highlight] : h.highlight
+  };
+  if (h.method === 'standard') p['hillshade-accent-color'] = h.accent;
+  else p['hillshade-illumination-altitude'] = multi ? [h.alt,h.alt,h.alt,h.alt] : h.alt;
+  return p;
+}
+function demSource(){ return {type:'raster-dem', tiles:['gsidem://' + GSI_DEM], tileSize:256, maxzoom:14, encoding:'terrarium', attribution:GSI_ATTR}; }
+function buildLayers(){
+  const L = [{id:'background', type:'background', paint:{'background-color':'#dfe7ea'}}];
+  if (S.relief.on) L.push({id:'relief', type:'color-relief', source:'dem', paint:{'color-relief-color':reliefExpr(), 'color-relief-opacity':S.relief.opacity}});
+  if (S.hill.on) L.push({id:'hillshade', type:'hillshade', source:'dem', paint:hillPaint()});
+  if (S.base.on) L.push({id:'pale', type:'raster', source:'pale', paint:{'raster-opacity':S.base.opacity}});
+  return L;
+}
+function buildStyle(){
+  const sources = {dem:demSource()};
+  if (S.terrain.on) sources.demTerrain = demSource();
+  if (S.base.on) sources.pale = {type:'raster', tiles:[GSI_PALE], tileSize:256, maxzoom:18, attribution:GSI_ATTR};
+  const st = {version:8, sources, layers:buildLayers()};
+  if (S.terrain.on) st.terrain = {source:'demTerrain', exaggeration:S.terrain.exag};
+  return st;
+}
+
+/* ---- 地図 ---- */
+const map = new maplibregl.Map({
+  container:'map', center:PLACES[0].center, zoom:PLACES[0].zoom, maxZoom:15.5, minZoom:4, maxPitch:80,
+  attributionControl:{compact:false},
+  style:{version:8, sources:{
+    dem:demSource(), demTerrain:demSource(),
+    pale:{type:'raster', tiles:[GSI_PALE], tileSize:256, maxzoom:18, attribution:GSI_ATTR}
+  }, layers:[
+    {id:'background', type:'background', paint:{'background-color':'#dfe7ea'}},
+    {id:'relief', type:'color-relief', source:'dem', paint:{'color-relief-color':reliefExpr()}},
+    {id:'hillshade', type:'hillshade', source:'dem', paint:hillPaint()},
+    {id:'pale', type:'raster', source:'pale', layout:{visibility:'none'}}
+  ]}
+});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'top-right');
+map.addControl(new maplibregl.ScaleControl({unit:'metric'}), 'bottom-right');
+window.__map = map;
+
+let ready = false;
+map.on('load', () => { ready = true; apply(); });
+const status = document.getElementById('status');
+function showStatus(){
+  const c = map.getCenter();
+  status.textContent = `ズーム ${map.getZoom().toFixed(1)}　傾き ${Math.round(map.getPitch())}°　中心 ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`;
+}
+map.on('move', showStatus); map.on('idle', () => { showStatus(); renderCode(); });
+
+function apply(){
+  if (!ready) return;
+  const vis = on => on ? 'visible' : 'none';
+  map.setLayoutProperty('relief','visibility',vis(S.relief.on));
+  map.setPaintProperty('relief','color-relief-color',reliefExpr());
+  map.setPaintProperty('relief','color-relief-opacity',S.relief.opacity);
+  map.setLayoutProperty('hillshade','visibility',vis(S.hill.on));
+  const hp = hillPaint();
+  // 方式を切り替えると配列と単一値が入れ替わるので、方式を先に入れる
+  map.setPaintProperty('hillshade','hillshade-method',hp['hillshade-method']);
+  for (const [k,v] of Object.entries(hp)) map.setPaintProperty('hillshade',k,v);
+  map.setLayoutProperty('pale','visibility',vis(S.base.on));
+  map.setPaintProperty('pale','raster-opacity',S.base.opacity);
+  const t = map.getTerrain();
+  if (S.terrain.on) { if (!t || t.exaggeration !== S.terrain.exag) map.setTerrain({source:'demTerrain', exaggeration:S.terrain.exag}); }
+  else if (t) map.setTerrain(null);
+}
+
+/* ---- 画面の部品 ---- */
+const $ = id => document.getElementById(id);
+const rampSel = $('relief-ramp');
+for (const [k,v] of Object.entries(RAMPS)) rampSel.add(new Option(v.name,k));
+const placesEl = $('places');
+PLACES.forEach((p,i) => { const b = document.createElement('button'); b.textContent = p.name; b.onclick = () => goPlace(i); placesEl.append(b); });
+
+function goPlace(i){
+  S.place = i; const p = PLACES[i];
+  S.relief.min = p.range[0]; S.relief.max = p.range[1];
+  map.flyTo({center:p.center, zoom:p.zoom, pitch:S.terrain.on ? 55 : 0, bearing:0, duration:1200});
+  sync();
+}
+function setChips(el, v){ el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
+
+function sync(){
+  const R = S.relief, H = S.hill;
+  $('relief-on').checked = R.on; rampSel.value = R.ramp; $('relief-rev').checked = R.rev;
+  $('relief-min').value = R.min; $('relief-max').value = R.max;
+  $('o-range').textContent = `${R.min} 〜 ${R.max} m`;
+  const fill = document.querySelector('#range .fill');
+  fill.style.left = `calc(10px + (100% - 20px) * ${R.min/4000})`;
+  fill.style.width = `calc((100% - 20px) * ${(R.max-R.min)/4000})`;
+  setChips($('relief-mode'), R.mode);
+  $('row-classes').classList.toggle('off', R.mode !== 'discrete'); $('relief-classes').disabled = R.mode !== 'discrete';
+  $('relief-classes').value = R.classes; $('o-classes').textContent = R.classes;
+  $('relief-opacity').value = R.opacity; $('o-ropacity').textContent = Math.round(R.opacity*100) + '%';
+  $('hill-on').checked = H.on; $('hill-method').value = H.method; $('method-doc').textContent = METHOD_DOC[H.method];
+  $('hill-dir').value = H.dir; $('o-dir').textContent = H.dir + '°';
+  $('hill-alt').value = H.alt; $('o-alt').textContent = H.method === 'standard' ? 'この方式では使いません' : H.alt + '°';
+  $('row-alt').classList.toggle('off', H.method === 'standard'); $('hill-alt').disabled = H.method === 'standard';
+  $('hill-exag').value = H.exag; $('o-exag').textContent = H.exag.toFixed(2);
+  $('hill-shadow').value = H.shadow; $('hill-highlight').value = H.highlight; $('hill-accent').value = H.accent;
+  $('lab-accent').style.opacity = H.method === 'standard' ? 1 : .38; $('hill-accent').disabled = H.method !== 'standard';
+  $('hill-anchor').checked = H.viewport;
+  $('terrain-on').checked = S.terrain.on; $('terrain-exag').value = S.terrain.exag; $('o-texag').textContent = S.terrain.exag.toFixed(1) + ' 倍';
+  $('row-texag').classList.toggle('off', !S.terrain.on);
+  $('base-on').checked = S.base.on; $('base-opacity').value = S.base.opacity; $('o-bopacity').textContent = Math.round(S.base.opacity*100) + '%';
+  $('row-bopacity').classList.toggle('off', !S.base.on);
+  placesEl.querySelectorAll('button').forEach((b,i) => b.classList.toggle('on', i === S.place));
+  renderLegend(); apply(); renderCode();
+}
+
+function renderLegend(){
+  const leg = $('legend'); leg.hidden = !S.relief.on; if (!S.relief.on) return;
+  const st = reliefStops(), {min,max} = S.relief;
+  $('legbar').style.background = 'linear-gradient(to right,' + st.map(([v,c]) => `${c} ${((v-min)/(max-min)*100).toFixed(2)}%`).join(',') + ')';
+  const n = 4; $('legticks').innerHTML = Array.from({length:n+1},(_,i) => `<span>${Math.round(min + (max-min)*i/n)}</span>`).join('');
+}
+
+const on = (id, ev, fn) => $(id).addEventListener(ev, e => { fn(e.target); sync(); });
+on('relief-on','change',t => S.relief.on = t.checked);
+on('relief-ramp','change',t => S.relief.ramp = t.value);
+on('relief-rev','change',t => S.relief.rev = t.checked);
+on('relief-min','input',t => S.relief.min = Math.min(+t.value, S.relief.max - MINGAP));
+on('relief-max','input',t => S.relief.max = Math.max(+t.value, S.relief.min + MINGAP));
+$('relief-mode').addEventListener('click', e => { if (e.target.dataset.v) { S.relief.mode = e.target.dataset.v; sync(); } });
+on('relief-classes','input',t => S.relief.classes = +t.value);
+on('relief-opacity','input',t => S.relief.opacity = +t.value);
+on('hill-on','change',t => S.hill.on = t.checked);
+on('hill-method','change',t => S.hill.method = t.value);
+on('hill-dir','input',t => S.hill.dir = +t.value);
+on('hill-alt','input',t => S.hill.alt = +t.value);
+on('hill-exag','input',t => S.hill.exag = +t.value);
+on('hill-shadow','input',t => S.hill.shadow = t.value);
+on('hill-highlight','input',t => S.hill.highlight = t.value);
+on('hill-accent','input',t => S.hill.accent = t.value);
+on('hill-anchor','change',t => S.hill.viewport = t.checked);
+on('terrain-on','change',t => { S.terrain.on = t.checked; map.easeTo({pitch:t.checked ? 55 : 0, duration:800}); });
+on('terrain-exag','input',t => S.terrain.exag = +t.value);
+on('base-on','change',t => S.base.on = t.checked);
+on('base-opacity','input',t => S.base.opacity = +t.value);
+$('reset').onclick = () => { S = structuredClone(DEFAULTS); goPlace(0); };
+
+/* ---- 書き出し ---- */
+let codeMode = 'layers';
+$('codetabs').addEventListener('click', e => { if (e.target.dataset.v) { codeMode = e.target.dataset.v; setChips($('codetabs'), codeMode); renderCode(); } });
+function json(o, indent){
+  // 数値と文字列だけの配列は1行にまとめる
+  return JSON.stringify(o, (k,v) => Array.isArray(v) && v.every(x => typeof x !== 'object' || x === null || (Array.isArray(x) && x.length <= 1)) ? '\u0001' + JSON.stringify(v) + '\u0001' : v, 2)
+    .replace(/"\\u0001(.*?)\\u0001"/g, (m,s) => JSON.parse('"' + s + '"').replace(/,/g, ', '))
+    .split('\n').map((l,i) => i ? indent + l : l).join('\n');
+}
+const PROTOCOL_SRC = `// 地理院の標高タイルを、MapLibre が読める Terrarium 形式へ変換する
+maplibregl.addProtocol('gsidem', async (params, abortController) => {
+  const res = await fetch(params.url.replace('gsidem://', ''), {signal: abortController.signal});
+  if (!res.ok) throw new Error('tile ' + res.status);
+  const bmp = await createImageBitmap(await res.blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+  const cv = new OffscreenCanvas(bmp.width, bmp.height);
+  const ctx = cv.getContext('2d', {willReadFrequently: true});
+  ctx.drawImage(bmp, 0, 0);
+  const img = ctx.getImageData(0, 0, bmp.width, bmp.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const x = d[i] * 65536 + d[i + 1] * 256 + d[i + 2];
+    const h = x === 8388608 ? 0 : (x < 8388608 ? x : x - 16777216) * 0.01; // 無効値は 0m
+    const v = h + 32768;
+    d[i] = Math.floor(v / 256);
+    d[i + 1] = Math.floor(v) % 256;
+    d[i + 2] = Math.floor((v - Math.floor(v)) * 256);
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return {data: await (await cv.convertToBlob({type: 'image/png'})).arrayBuffer()};
+});`;
+function codeText(){
+  const st = buildStyle();
+  if (codeMode === 'layers') return json(st.layers.filter(l => l.id !== 'background'), '');
+  const c = map.getCenter();
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css">
+<style>html, body, #map { height: 100%; margin: 0; }</style>
+</head>
+<body>
+<div id="map"></div>
+<script type="module">
+import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
+
+${PROTOCOL_SRC}
+
+const map = new maplibregl.Map({
+  container: 'map',
+  center: [${c.lng.toFixed(4)}, ${c.lat.toFixed(4)}],
+  zoom: ${map.getZoom().toFixed(2)},
+  pitch: ${Math.round(map.getPitch())},
+  bearing: ${Math.round(map.getBearing())},
+  maxPitch: 80,
+  style: ${json(st, '  ')}
+});
+<\/script>
+</body>
+</html>`;
+}
+function renderCode(){ const t = codeText(); if ($('code').textContent !== t) $('code').textContent = t; }
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(codeText()); $('copied').textContent = 'コピーしました'; }
+  catch { const r = document.createRange(); r.selectNodeContents($('code')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $('copied').textContent = '選択しました。Ctrl/⌘+C でコピーしてください'; }
+  setTimeout(() => $('copied').textContent = '', 2500);
+};
+
+sync(); showStatus();
+</script>
+</body>
+</html>
