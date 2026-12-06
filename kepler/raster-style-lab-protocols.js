@@ -10,9 +10,18 @@
 // MapLibre 3 系（コールバックを受け取る）と 4 系以降（Promise を返す）の両方で動く。
 
 const NODATA = 8388608; // (R, G, B) = (128, 0, 0)
+const TILE_SIZE = 256;
 
 async function readElevations(url, signal) {
   const res = await fetch(url, {signal});
+  // 海だけの範囲などタイルが存在しない場所は、全面 0m のタイルとして返す
+  // （エラーにすると、地図全体の読み込み失敗として扱われるため）
+  if (res.status === 404) {
+    const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    const image = ctx.createImageData(TILE_SIZE, TILE_SIZE);
+    return {canvas, ctx, image, elevations: new Float32Array(TILE_SIZE * TILE_SIZE)};
+  }
   if (!res.ok) throw new Error(`elevation tile ${res.status}: ${url}`);
   const bitmap = await createImageBitmap(await res.blob(), {
     colorSpaceConversion: 'none',
