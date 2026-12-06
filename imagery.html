@@ -24,6 +24,19 @@
   <p class="lead">波長ごとの明るさ（バンド）を複数持つ衛星画像を、色に組み立てます。</p>
 
   <section>
+    <h2>データ</h2>
+    <p class="what">サンプルの Sentinel-2（富士山周辺）か、手元の複数バンドの GeoTIFF を使います。</p>
+    <div class="row">
+      <div class="chips">
+        <button id="open">手元の GeoTIFF を開く</button><button id="sample" hidden>サンプルに戻す</button>
+      </div>
+      <input type="file" id="file" accept=".tif,.tiff,image/tiff" hidden>
+      <p class="hint">地図の上にファイルを落としても開けます。ファイルはブラウザの中だけで読み、どこにも送りません。</p>
+      <p class="note" id="file-note" hidden></p>
+    </div>
+  </section>
+
+  <section>
     <h2>見せ方</h2>
     <p class="what">3つのバンドを赤・緑・青に当てるか、2つのバンドから指数を計算して色を付けるかを選びます。</p>
     <div class="chips" id="view">
@@ -46,7 +59,7 @@
       </div>
     </div>
     <div class="row">
-      <div class="lab"><span>明るさに使う反射率の範囲</span><output id="o-rgbrange"></output></div>
+      <div class="lab"><span id="l-rgbrange">明るさに使う反射率の範囲</span><output id="o-rgbrange"></output></div>
       <canvas class="hist" id="hist-rgb" aria-label="3つのバンドの値の分布"></canvas>
       <div class="span" id="rgb-range">
         <div class="rail"></div><div class="fill"></div>
@@ -125,12 +138,14 @@ import {$, RAMPS, OL_VERSION, rampColors, sampleRamp, hex2rgb, fmt, bindSpan, se
 
 const DATA_URL = 'data/fuji-sentinel2-2026-04-11.tif';
 const DATA_ATTR = 'Contains modified Copernicus Sentinel data 2026';
-const BANDS = [
+const SAMPLE_BANDS = [
   {n: 1, id: 'B02', name: '青'}, {n: 2, id: 'B03', name: '緑'}, {n: 3, id: 'B04', name: '赤'},
   {n: 4, id: 'B08', name: '近赤外'}, {n: 5, id: 'B11', name: '短波長赤外 1'}, {n: 6, id: 'B12', name: '短波長赤外 2'}
 ];
-const ALPHA = 7; // 値のない画素を 0 とする透明度のバンド
-const RGB_MAX = 6000; // スライダーの右端（反射率 × 10000）
+// いま開いているデータ。file が null ならサンプル
+// alpha: 値のない画素を 0 とする透明度のバンド、max: 明るさのスライダーの右端、step: その刻み
+const SAMPLE = {file: null, bands: SAMPLE_BANDS, alpha: 7, max: 6000, step: 10, nodata: 0};
+let D = SAMPLE;
 const RGB_PRESETS = [
   {name: '見た目どおり', r: 3, g: 2, b: 1, hi: 2500, doc: '赤・緑・青のバンドをそのまま当てます。人の目で見た色に近くなります。'},
   {name: '植生を赤く', r: 4, g: 3, b: 2, hi: 4500, doc: '近赤外を赤に当てます。葉は近赤外を強く反射するので、植生が赤く浮かびます。'},
@@ -166,10 +181,10 @@ function colorOfIndex(v) {
   return cc[i];
 }
 function styleObj() {
-  const transparent = ['==', ['band', ALPHA], 0];
+  const masked = c => (D.alpha ? ['case', ['==', ['band', D.alpha], 0], [0, 0, 0, 0], c] : c);
   if (S.view === 'rgb') {
     const ch = n => ['^', ['clamp', ['/', ['-', ['band', n], S.lo], S.hi - S.lo], 0, 1], round3(1 / S.gamma)];
-    return {color: ['case', transparent, [0, 0, 0, 0], ['array', ch(S.r), ch(S.g), ch(S.b), 1]]};
+    return {color: masked(['array', ch(S.r), ch(S.g), ch(S.b), 1])};
   }
   const a = ['band', S.a], b = ['band', S.x];
   const value = ['/', ['-', a, b], ['+', a, b]];
@@ -181,11 +196,14 @@ function styleObj() {
     indexBreaks().forEach((v, i) => color.push(['<', value, v], rgba(cc[i])));
     color.push(rgba(cc[cc.length - 1]));
   }
-  return {color: ['case', transparent, [0, 0, 0, 0], color]};
+  return {color: masked(color)};
 }
 
 /* ---- 地図 ---- */
-const source = new ol.source.GeoTIFF({sources: [{url: DATA_URL, nodata: 0}], normalize: false, attributions: DATA_ATTR});
+const makeSource = () => new ol.source.GeoTIFF(D.file
+  ? {sources: [{blob: D.file}], normalize: false}
+  : {sources: [{url: DATA_URL, nodata: 0}], normalize: false, attributions: DATA_ATTR});
+let source = makeSource();
 const layer = new ol.layer.WebGLTile({source, style: {color: [0, 0, 0, 0]}});
 const map = new ol.Map({
   target: 'map', layers: [layer], view: source.getView(),
@@ -195,7 +213,9 @@ window.__map = map;
 function showStatus() {
   const v = map.getView();
   if (!v.getCenter()) return;
-  const c = ol.proj.toLonLat(v.getCenter());
+  const code = v.getProjection().getCode();
+  if (code !== 'EPSG:3857' && code !== 'EPSG:4326') { $('status').textContent = `ズーム ${v.getZoom().toFixed(1)}（座標系 ${code}）`; return; }
+  const c = ol.proj.toLonLat(v.getCenter(), v.getProjection());
   $('status').textContent = `ズーム ${v.getZoom().toFixed(1)}　中心 ${c[1].toFixed(3)}, ${c[0].toFixed(3)}`;
 }
 map.on('moveend', () => { showStatus(); renderCode(); });
@@ -207,11 +227,16 @@ function apply() {
 }
 
 /* ---- 画面 ---- */
-['band-r', 'band-g', 'band-b', 'band-a', 'band-x'].forEach(id => BANDS.forEach(b => $(id).add(new Option(`${b.id}　${b.name}`, b.n))));
+function fillBandSelects() {
+  ['band-r', 'band-g', 'band-b', 'band-a', 'band-x'].forEach(id => {
+    $(id).replaceChildren(...D.bands.map(b => new Option(b.name ? `${b.id}　${b.name}` : b.id, b.n)));
+  });
+}
+fillBandSelects();
 ['rdylgn', 'brbg', 'rdbu', 'viridis', 'magma', 'gray'].forEach(k => $('ramp').add(new Option(RAMPS[k].name, k)));
 RGB_PRESETS.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.name; b.dataset.v = i; $('rgb-presets').append(b); });
 INDEX_PRESETS.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.name; b.dataset.v = i; $('index-presets').append(b); });
-const rgbSpan = bindSpan($('rgb-range'), (a, b) => { S.lo = Math.round(a * RGB_MAX / 10) * 10; S.hi = Math.round(b * RGB_MAX / 10) * 10; sync(true); });
+const rgbSpan = bindSpan($('rgb-range'), (a, b) => { S.lo = Math.round(a * D.max / D.step) * D.step; S.hi = Math.round(b * D.max / D.step) * D.step; sync(true); });
 const idxSpan = bindSpan($('idx-range'), (a, b) => { S.ilo = round3(a * 2 - 1); S.ihi = round3(b * 2 - 1); sync(true); });
 
 function renderHists() {
@@ -221,9 +246,9 @@ function renderHists() {
     const series = [S.r, S.g, S.b].map((n, i) => {
       const src = data.bands[n - 1], v = new Float32Array(data.valid.length);
       for (let k = 0; k < v.length; k++) v[k] = src[data.valid[k]];
-      return {bins: histogram(v, x => x, 0, RGB_MAX, 90), color: colors[i]};
+      return {bins: histogram(v, x => x, 0, D.max, 90), color: colors[i]};
     });
-    drawHistogram($('hist-rgb'), {series, sel: [S.lo / RGB_MAX, S.hi / RGB_MAX]});
+    drawHistogram($('hist-rgb'), {series, sel: [S.lo / D.max, S.hi / D.max]});
   } else {
     const A = data.bands[S.a - 1], B = data.bands[S.x - 1], v = new Float32Array(data.valid.length);
     for (let k = 0; k < v.length; k++) { const i = data.valid[k]; v[k] = (A[i] - B[i]) / (A[i] + B[i]); }
@@ -235,7 +260,7 @@ function renderLegend() {
   const idx = S.view === 'index';
   $('legend').hidden = !idx;
   if (!idx) return;
-  const A = BANDS[S.a - 1], B = BANDS[S.x - 1];
+  const A = D.bands[S.a - 1], B = D.bands[S.x - 1];
   $('legtitle').textContent = `（${A.id} − ${B.id}）÷（${A.id} + ${B.id}）`;
   const n = S.mode === 'continuous' ? 24 : S.classes;
   const stops = S.mode === 'continuous'
@@ -249,18 +274,21 @@ function sync(fromSlider) {
   $('sec-rgb').hidden = S.view !== 'rgb'; $('sec-index').hidden = S.view !== 'index';
   $('band-r').value = S.r; $('band-g').value = S.g; $('band-b').value = S.b;
   const rp = RGB_PRESETS.findIndex(p => p.r === S.r && p.g === S.g && p.b === S.b);
-  setChips($('rgb-presets'), rp); $('rgb-doc').textContent = rp >= 0 ? RGB_PRESETS[rp].doc : '自分で選んだ組み合わせです。';
-  $('o-rgbrange').textContent = `${(S.lo / 10000).toFixed(3)} 〜 ${(S.hi / 10000).toFixed(3)}`;
+  const sample = !D.file;
+  setChips($('rgb-presets'), sample ? rp : -1); $('rgb-doc').textContent = sample && rp >= 0 ? RGB_PRESETS[rp].doc : '自分で選んだ組み合わせです。';
+  $('rgb-presets').hidden = !sample; $('index-presets').hidden = !sample; $('sample').hidden = sample;
+  $('l-rgbrange').textContent = sample ? '明るさに使う反射率の範囲' : '明るさに使う値の範囲';
+  $('o-rgbrange').textContent = sample ? `${(S.lo / 10000).toFixed(3)} 〜 ${(S.hi / 10000).toFixed(3)}` : `${fmt(S.lo)} 〜 ${fmt(S.hi)}`;
   $('gamma').value = S.gamma; $('o-gamma').textContent = S.gamma.toFixed(2);
   $('band-a').value = S.a; $('band-x').value = S.x;
   const ip = INDEX_PRESETS.findIndex(p => p.a === S.a && p.b === S.x);
-  setChips($('index-presets'), ip); $('index-doc').textContent = ip >= 0 ? INDEX_PRESETS[ip].doc : '自分で選んだ組み合わせです。';
+  setChips($('index-presets'), sample ? ip : -1); $('index-doc').textContent = sample && ip >= 0 ? INDEX_PRESETS[ip].doc : '自分で選んだ組み合わせです。';
   $('o-idxrange').textContent = `${S.ilo.toFixed(2)} 〜 ${S.ihi.toFixed(2)}`;
   $('ramp').value = S.ramp; $('rev').checked = S.rev;
   setChips($('mode'), S.mode);
   $('row-classes').classList.toggle('off', S.mode !== 'classes'); $('classes').disabled = S.mode !== 'classes';
   $('classes').value = S.classes; $('o-classes').textContent = S.classes;
-  if (!fromSlider) { rgbSpan.set(S.lo / RGB_MAX, S.hi / RGB_MAX); idxSpan.set((S.ilo + 1) / 2, (S.ihi + 1) / 2); }
+  if (!fromSlider) { rgbSpan.set(S.lo / D.max, S.hi / D.max); idxSpan.set((S.ilo + 1) / 2, (S.ihi + 1) / 2); }
   renderHists(); renderLegend(); apply(); renderCode();
 }
 
@@ -277,14 +305,83 @@ on('band-a', 'change', t => S.a = +t.value); on('band-x', 'change', t => S.x = +
 on('gamma', 'input', t => S.gamma = +t.value);
 on('ramp', 'change', t => S.ramp = t.value); on('rev', 'change', t => S.rev = t.checked);
 on('classes', 'input', t => S.classes = +t.value);
-$('reset').onclick = () => { S = structuredClone(DEFAULTS); sync(); };
+$('reset').onclick = () => { if (D.file) { openFile(D.file); return; } S = structuredClone(DEFAULTS); sync(); };
+
+/* ---- 手元のファイル ---- */
+function note(text) { $('file-note').hidden = !text; $('file-note').textContent = text || ''; }
+function setData(bands, nodata) {
+  const valid = [];
+  const first = bands[0];
+  for (let i = 0; i < first.length; i++) { const v = first[i]; if (v === v && (nodata === null || v !== nodata)) valid.push(i); }
+  data = {bands, valid: Int32Array.from(valid)};
+}
+async function openFile(file) {
+  if (file.size > 500 * 1024 * 1024) { note('500MB を超えるファイルは開けません。'); return; }
+  note('読み込み中…');
+  try {
+    const {bands, nodata, width, height, samples} = await readOverview(file, 400);
+    if (samples < 2) throw new Error('バンドが1つのファイルです。「単バンド」のページで開いてください');
+    const before = data;
+    setData(bands, nodata);
+    if (data.valid.length < 2) { data = before; throw new Error('値のある画素が見つかりません'); }
+    // 明るさのスライダーの右端は、全バンドの 99.5% 点から決める
+    const pick = [];
+    const stepIdx = Math.max(1, Math.floor(data.valid.length / 20000));
+    for (let b = 0; b < Math.min(samples, 8); b++) for (let k = 0; k < data.valid.length; k += stepIdx) pick.push(bands[b][data.valid[k]]);
+    pick.sort((x, y) => x - y);
+    const q = p => pick[Math.floor(p * (pick.length - 1))];
+    // 最初の明るさの範囲は、色に当てる最初の3バンドの 2%〜98% 点から決める
+    const shown = [];
+    for (let b = 0; b < Math.min(samples, 3); b++) for (let k = 0; k < data.valid.length; k += stepIdx) shown.push(bands[b][data.valid[k]]);
+    shown.sort((x, y) => x - y);
+    const qs = p => shown[Math.floor(p * (shown.length - 1))];
+    const top = q(0.995) > 0 ? q(0.995) * 1.3 : 1;
+    const step = top > 2000 ? 10 : top > 20 ? 1 : top / 1000;
+    D = {file, bands: Array.from({length: samples}, (_, i) => ({n: i + 1, id: `バンド ${i + 1}`})), alpha: nodata === null ? null : samples + 1,
+      max: Math.ceil(top / step) * step, step, nodata};
+    const snap = v => Math.round(v / step) * step;
+    S = {...structuredClone(DEFAULTS), r: Math.min(3, samples), g: Math.min(2, samples), b: 1, a: Math.min(4, samples), x: Math.min(3, samples) === Math.min(4, samples) ? 1 : Math.min(3, samples),
+      lo: Math.max(0, snap(qs(0.02))), hi: snap(qs(0.98)), gamma: 1, ilo: -1, ihi: 1};
+    if (S.hi <= S.lo) { S.lo = 0; S.hi = D.max; }
+    fillBandSelects();
+    source = makeSource(); layer.setSource(source); map.setView(source.getView());
+    const msg = [`${file.name}（${width} × ${height}、${samples} バンド）`];
+    if (nodata === null) msg.push('値なしの指定がないファイルです。全部の画素に色が付きます。');
+    note(msg.join(' '));
+    sync(); source.getView().then(showStatus);
+  } catch (e) {
+    note('開けませんでした：' + e.message);
+  }
+}
+function loadSample() {
+  readOverview(DATA_URL, 400).then(({bands}) => {
+    if (D.file) return;
+    setData(bands, 0);
+    renderHists();
+  }).catch(e => { $('status').textContent = '分布を読めませんでした：' + e.message; });
+}
+$('open').onclick = () => $('file').click();
+$('file').addEventListener('change', e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ''; });
+$('sample').onclick = () => {
+  D = SAMPLE; S = structuredClone(DEFAULTS); data = null; note('');
+  fillBandSelects();
+  source = makeSource(); layer.setSource(source); map.setView(source.getView());
+  sync(); source.getView().then(showStatus); loadSample();
+};
+const dropZone = $('mapwrap');
+dropZone.addEventListener('dragover', e => e.preventDefault());
+dropZone.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 window.addEventListener('resize', renderHists);
 
 /* ---- 書き出し ---- */
 function codeText(mode) {
   const st = styleObj();
   if (mode === 'style') return json(st);
-  const url = new URL(DATA_URL, location.href).href;
+  const url = D.file ? D.file.name : new URL(DATA_URL, location.href).href;
+  const comment = D.file
+    ? `// バンドは 1〜${D.bands.length} の番号で指す${D.alpha ? `。${D.alpha} = 値のない画素を 0 とする透明度` : ''}`
+    : `// バンド：1 = B02 青、2 = B03 緑、3 = B04 赤、4 = B08 近赤外、5 = B11、6 = B12（短波長赤外）
+// 7 = 値のない画素を 0 とする透明度。値は反射率 × 10000`;
   return `<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -298,12 +395,11 @@ function codeText(mode) {
 <script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"><\/script>
 <script src="https://cdn.jsdelivr.net/npm/ol@${OL_VERSION}/dist/ol.js"><\/script>
 <script>
-// バンド：1 = B02 青、2 = B03 緑、3 = B04 赤、4 = B08 近赤外、5 = B11、6 = B12（短波長赤外）
-// 7 = 値のない画素を 0 とする透明度。値は反射率 × 10000
+${comment}
 const source = new ol.source.GeoTIFF({
-  sources: [{url: '${url}', nodata: 0}],
-  normalize: false, // 値をそのまま使う
-  attributions: '${DATA_ATTR}'
+  sources: [{url: '${url}'${D.file ? '' : ', nodata: 0'}}],${D.file ? ' // 公開先に置いたファイルの URL に書き換える' : ''}
+  normalize: false${D.file ? '' : `, // 値をそのまま使う
+  attributions: '${DATA_ATTR}'`}
 });
 const layer = new ol.layer.WebGLTile({
   source,
@@ -318,12 +414,7 @@ const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'
 
 sync();
 source.getView().then(showStatus);
-readOverview(DATA_URL, 400).then(({bands}) => {
-  const valid = [];
-  for (let i = 0; i < bands[0].length; i++) if (bands[0][i] > 0) valid.push(i);
-  data = {bands, valid: Int32Array.from(valid)};
-  renderHists();
-}).catch(e => { $('status').textContent = '分布を読めませんでした：' + e.message; });
+loadSample();
 </script>
 </body>
 </html>
