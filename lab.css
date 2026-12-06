@@ -86,3 +86,5 @@ footer a{color:inherit}
 [hidden]{display:none!important}
 .ol-zoom{left:auto;right:.5em}
 #map .ol-viewport{background:var(--soft)}
+button:disabled{opacity:.38;cursor:default}
+button:disabled:hover{border-color:var(--line)}

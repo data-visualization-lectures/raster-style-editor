@@ -25,9 +25,20 @@
   <p class="lead">1つの数値だけを持つラスター（ここでは人口密度）に、色を割り当てます。</p>
 
   <section>
-    <h2>場所</h2>
-    <p class="what">都市と地方で、同じ色の割り当てがどう見えるかを比べます。</p>
-    <div class="chips" id="places"></div>
+    <h2>データ</h2>
+    <p class="what" id="data-doc">サンプルの人口密度か、手元の GeoTIFF を使います。</p>
+    <div class="row">
+      <div class="chips">
+        <button id="open">手元の GeoTIFF を開く</button><button id="sample" hidden>サンプルに戻す</button>
+      </div>
+      <input type="file" id="file" accept=".tif,.tiff,image/tiff" hidden>
+      <p class="hint">地図の上にファイルを落としても開けます。ファイルはブラウザの中だけで読み、どこにも送りません。</p>
+      <p class="note" id="file-note" hidden></p>
+    </div>
+    <div class="row" id="row-places">
+      <div class="lab"><span>場所</span></div>
+      <div class="chips" id="places"></div>
+    </div>
   </section>
 
   <section>
@@ -89,7 +100,7 @@
 
   <section>
     <div class="sechead"><h2>地図を下に敷く</h2><label class="switch"><input type="checkbox" id="base-on">表示</label></div>
-    <p class="what">場所の確認用に、地理院の淡色地図を下に敷きます。</p>
+    <p class="what" id="base-doc">場所の確認用に、地理院の淡色地図を下に敷きます。</p>
   </section>
 
   <section>
@@ -132,12 +143,15 @@ const SCALE_DOC = {
 const DEFAULTS = {place: 0, scale: 'log', lo: 10, hi: 20000, ramp: 'ylorrd', rev: false, mode: 'continuous', method: 'quantile', classes: 6, opacity: 1, smooth: false, base: true};
 let S = structuredClone(DEFAULTS);
 let stats = null; // {sorted, min, max, minPos}
+// いま開いているデータ。file が null ならサンプル
+const SAMPLE = {file: null, title: '人口密度（人/km²）', unit: ' 人/km²', alpha: 2, baseOk: true};
+let D = SAMPLE;
 
 /* ---- 設定 → 色の指定 ---- */
 const F = () => SCALES[S.scale];
 function domain() {
   // スライダーとヒストグラムの横軸の両端
-  return [S.scale === 'linear' ? 0 : S.scale === 'sqrt' ? 0 : Math.max(1, stats.minPos), stats.max];
+  return [S.scale === 'linear' ? stats.min : S.scale === 'sqrt' ? 0 : D.file ? stats.minPos : Math.max(1, stats.minPos), stats.max];
 }
 const toPos = v => { const [a, b] = domain(); return (F().f(v) - F().f(a)) / (F().f(b) - F().f(a)); };
 const fromPos = p => { const [a, b] = domain(); return F().inv(F().f(a) + p * (F().f(b) - F().f(a))); };
@@ -170,8 +184,8 @@ function colorExpr() {
     b.forEach((v, i) => color.push(['<', value, v], rgba(cc[i])));
     color.push(rgba(cc[cc.length - 1]));
   }
-  // 2番目のバンドは、値のないマス目を 0 とする透明度
-  return ['case', ['==', ['band', 2], 0], [0, 0, 0, 0], color];
+  // 値なしの指定があるファイルでは、最後のバンドが「値のないマス目を 0 とする透明度」になる
+  return D.alpha ? ['case', ['==', ['band', D.alpha], 0], [0, 0, 0, 0], color] : color;
 }
 const styleObj = () => ({color: colorExpr()});
 /** ある値がどの色になるか（ヒストグラムと凡例用） */
@@ -187,19 +201,25 @@ function colorOf(v) {
 }
 
 /* ---- 地図 ---- */
-const sourceOptions = () => ({sources: [{url: DATA_URL}], normalize: false, interpolate: S.smooth, attributions: DATA_ATTR});
+const sourceOptions = () => D.file
+  ? {sources: [{blob: D.file}], normalize: false, interpolate: S.smooth}
+  : {sources: [{url: DATA_URL}], normalize: false, interpolate: S.smooth, attributions: DATA_ATTR};
+const sampleView = () => new ol.View({center: ol.proj.fromLonLat(PLACES[S.place].center), zoom: PLACES[S.place].zoom, minZoom: 4, maxZoom: 12});
 let source = new ol.source.GeoTIFF(sourceOptions());
 const dataLayer = new ol.layer.WebGLTile({source, style: {color: [0, 0, 0, 0]}});
 const baseLayer = new ol.layer.Tile({source: new ol.source.XYZ({url: GSI_PALE, attributions: GSI_ATTR, maxZoom: 18, crossOrigin: 'anonymous'})});
 const map = new ol.Map({
   target: 'map',
   layers: [baseLayer, dataLayer],
-  view: new ol.View({center: ol.proj.fromLonLat(PLACES[0].center), zoom: PLACES[0].zoom, minZoom: 4, maxZoom: 12}),
+  view: sampleView(),
   controls: ol.control.defaults.defaults({attributionOptions: {collapsible: false}}).extend([new ol.control.ScaleLine()])
 });
 window.__map = map;
 function showStatus() {
-  const v = map.getView(), c = ol.proj.toLonLat(v.getCenter());
+  const v = map.getView();
+  if (!v.getCenter()) return;
+  if (!D.baseOk) { $('status').textContent = `ズーム ${v.getZoom().toFixed(1)}（座標系 ${v.getProjection().getCode()}）`; return; }
+  const c = ol.proj.toLonLat(v.getCenter(), v.getProjection());
   $('status').textContent = `ズーム ${v.getZoom().toFixed(1)}　中心 ${c[1].toFixed(3)}, ${c[0].toFixed(3)}`;
 }
 map.on('moveend', () => { showStatus(); renderCode(); });
@@ -212,7 +232,7 @@ function apply() {
     pending = false;
     dataLayer.setStyle(styleObj());
     dataLayer.setOpacity(S.opacity);
-    baseLayer.setVisible(S.base);
+    baseLayer.setVisible(S.base && D.baseOk);
   });
 }
 
@@ -249,13 +269,21 @@ function renderLegend() {
 
 function sync(fromSlider) {
   if (!stats) return;
+  // 0 以下の値を含むデータでは、平方根と対数の目盛りは使えない
+  const signed = stats.min < 0 || stats.max <= 0;
+  if (signed) S.scale = 'linear';
+  $('scale').querySelectorAll('button').forEach(x => x.disabled = signed && x.dataset.v !== 'linear');
   // 範囲を、いまの目盛りで表せる範囲に収める
   const [a, b] = domain();
   S.lo = Math.min(Math.max(S.lo, a), b); S.hi = Math.min(Math.max(S.hi, a), b);
   if (S.hi <= S.lo) { S.lo = a; S.hi = b; }
   if (!fromSlider) span.set(toPos(S.lo), toPos(S.hi));
   setChips($('scale'), S.scale); $('scale-doc').textContent = SCALE_DOC[S.scale];
-  $('o-range').textContent = `${fmt(S.lo)} 〜 ${fmt(S.hi)} 人/km²`;
+  $('o-range').textContent = `${fmt(S.lo)} 〜 ${fmt(S.hi)}${D.unit}`;
+  $('legtitle').textContent = D.title;
+  $('sample').hidden = !D.file; $('row-places').hidden = !!D.file;
+  $('base-on').disabled = !D.baseOk;
+  $('base-doc').textContent = D.baseOk ? '場所の確認用に、地理院の淡色地図を下に敷きます。' : 'このファイルの座標系には、地図を重ねられません。';
   $('ramp').value = S.ramp; $('rev').checked = S.rev;
   setChips($('mode'), S.mode); setChips($('method'), S.method); $('method-doc').textContent = METHODS[S.method].doc;
   const cls = S.mode === 'classes';
@@ -283,11 +311,63 @@ on('smooth', 'change', t => {
   dataLayer.setSource(source);
 });
 $('reset').onclick = () => {
+  if (D.file) { openFile(D.file); return; }
   const smooth = S.smooth;
   S = structuredClone(DEFAULTS);
   if (smooth !== S.smooth) { source = new ol.source.GeoTIFF(sourceOptions()); dataLayer.setSource(source); }
   goPlace(0);
 };
+
+/* ---- 手元のファイル ---- */
+function setStats(bands, nodata) {
+  const src = bands[0];
+  const vals = [];
+  for (let i = 0; i < src.length; i++) { const v = src[i]; if (v !== nodata && v === v && Number.isFinite(v)) vals.push(v); }
+  if (vals.length < 2) throw new Error('値のあるマス目が見つかりません');
+  const sorted = Float64Array.from(vals).sort();
+  let k = 0; while (k < sorted.length && sorted[k] <= 0) k++;
+  stats = {sorted, min: sorted[0], max: sorted[sorted.length - 1], minPos: sorted[Math.min(k, sorted.length - 1)]};
+  if (stats.max <= stats.min) throw new Error('すべて同じ値です');
+}
+function note(text) { $('file-note').hidden = !text; $('file-note').textContent = text || ''; }
+async function openFile(file) {
+  if (file.size > 500 * 1024 * 1024) { note('500MB を超えるファイルは開けません。'); return; }
+  note('読み込み中…');
+  try {
+    const {bands, nodata, width, height, samples} = await readOverview(file, 1200);
+    const prev = stats;
+    try { setStats(bands, nodata); } catch (e) { stats = prev; throw e; }
+    D = {file, title: file.name, unit: '', alpha: nodata === null ? null : samples + 1, baseOk: true};
+    // 値の 2%〜98% を最初の範囲にする
+    const q = p => stats.sorted[Math.floor(p * (stats.sorted.length - 1))];
+    S = {...structuredClone(DEFAULTS), scale: 'linear', lo: nice(q(0.02)), hi: nice(q(0.98)), smooth: S.smooth, base: S.base};
+    if (S.hi <= S.lo) { S.lo = stats.min; S.hi = stats.max; }
+    source = new ol.source.GeoTIFF(sourceOptions());
+    dataLayer.setSource(source);
+    const view = await source.getView();
+    const code = view.projection ? view.projection.getCode() : '';
+    D.baseOk = code === 'EPSG:3857' || code === 'EPSG:4326';
+    map.setView(new ol.View(view));
+    const msg = [`${file.name}（${width} × ${height}、${samples} バンド${samples > 1 ? '。1番目のバンドを使います' : ''}）`];
+    if (nodata === null) msg.push('値なしの指定がないファイルです。全部のマス目に色が付きます。');
+    note(msg.join(' '));
+    sync(); showStatus();
+  } catch (e) {
+    note('開けませんでした：' + e.message);
+  }
+}
+function backToSample() {
+  D = SAMPLE; S = structuredClone(DEFAULTS); stats = null; note('');
+  source = new ol.source.GeoTIFF(sourceOptions()); dataLayer.setSource(source);
+  map.setView(sampleView());
+  loadSample();
+}
+$('open').onclick = () => $('file').click();
+$('file').addEventListener('change', e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ''; });
+$('sample').onclick = backToSample;
+const drop = $('mapwrap');
+drop.addEventListener('dragover', e => e.preventDefault());
+drop.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 window.addEventListener('resize', () => stats && renderHist());
 
 /* ---- 書き出し ---- */
@@ -295,8 +375,8 @@ function codeText(mode) {
   if (!stats) return '';
   const st = styleObj();
   if (mode === 'style') return json(st);
-  const v = map.getView(), c = ol.proj.toLonLat(v.getCenter());
-  const url = new URL(DATA_URL, location.href).href;
+  const v = map.getView(), c = D.file ? [0, 0] : ol.proj.toLonLat(v.getCenter());
+  const url = D.file ? D.file.name : new URL(DATA_URL, location.href).href;
   return `<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -311,7 +391,7 @@ function codeText(mode) {
 <script src="https://cdn.jsdelivr.net/npm/ol@${OL_VERSION}/dist/ol.js"><\/script>
 <script>
 const source = new ol.source.GeoTIFF({
-  sources: [{url: '${url}'}],
+  sources: [{url: '${url}'}],${D.file ? ' // 公開先に置いたファイルの URL に書き換える' : ''}
   normalize: false, // 値をそのまま使う
   interpolate: ${S.smooth}
 });
@@ -322,14 +402,14 @@ const layer = new ol.layer.WebGLTile({
 });
 new ol.Map({
   target: 'map',
-  layers: [${S.base ? `
+  layers: [${S.base && D.baseOk ? `
     new ol.layer.Tile({source: new ol.source.XYZ({
       url: '${GSI_PALE}',
       attributions: '${GSI_ATTR}'
     })}),` : ''}
     layer
   ],
-  view: new ol.View({center: ol.proj.fromLonLat([${c[0].toFixed(4)}, ${c[1].toFixed(4)}]), zoom: ${v.getZoom().toFixed(2)}})
+  view: ${D.file ? 'source.getView() // ファイルの範囲と座標系に合わせる' : `new ol.View({center: ol.proj.fromLonLat([${c[0].toFixed(4)}, ${c[1].toFixed(4)}]), zoom: ${v.getZoom().toFixed(2)}})`}
 });
 <\/script>
 </body>
@@ -337,16 +417,15 @@ new ol.Map({
 }
 const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'), copied: $('copied'), text: codeText});
 
-/* ---- データの統計 ---- */
-readOverview(DATA_URL, 1200).then(({bands, nodata}) => {
-  const src = bands[0];
-  const vals = [];
-  for (let i = 0; i < src.length; i++) { const v = src[i]; if (v !== nodata && v === v) vals.push(v); }
-  const sorted = Float64Array.from(vals).sort();
-  let k = 0; while (k < sorted.length && sorted[k] <= 0) k++;
-  stats = {sorted, min: sorted[0], max: sorted[sorted.length - 1], minPos: sorted[Math.min(k, sorted.length - 1)]};
-  sync(); showStatus();
-}).catch(e => { $('status').textContent = 'データを読めませんでした：' + e.message; });
+/* ---- サンプルの統計 ---- */
+function loadSample() {
+  readOverview(DATA_URL, 1200).then(({bands, nodata}) => {
+    if (D.file) return;
+    setStats(bands, nodata);
+    sync(); showStatus();
+  }).catch(e => { $('status').textContent = 'データを読めませんでした：' + e.message; });
+}
+loadSample();
 </script>
 </body>
 </html>

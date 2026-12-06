@@ -286,17 +286,20 @@ export function bindCode({tabs, pre, copy, copied, text}) {
   return render;
 }
 
-/** GeoTIFF を縮小して読み、バンドごとの配列を返す（統計とヒストグラム用） */
-export async function readOverview(url, maxSize = 1200) {
-  const tiff = await GeoTIFF.fromUrl(url);
+/** GeoTIFF（URL または手元のファイル）を縮小して読み、バンドごとの配列を返す（統計とヒストグラム用） */
+export async function readOverview(src, maxSize = 1200) {
+  const tiff = typeof src === 'string' ? await GeoTIFF.fromUrl(src) : await GeoTIFF.fromBlob(src);
   const count = await tiff.getImageCount();
-  let image = await tiff.getImage(0);
+  const first = await tiff.getImage(0);
+  let image = first;
   for (let i = 1; i < count; i++) {
     const im = await tiff.getImage(i);
     if (Math.max(im.getWidth(), im.getHeight()) < maxSize) break;
     image = im;
   }
-  const nodata = (await tiff.getImage(0)).getGDALNoData();
-  const bands = await image.readRasters();
-  return {bands, nodata, width: image.getWidth(), height: image.getHeight()};
+  // 縮小版を持たない大きなファイルは、間引いて読む
+  const big = Math.max(image.getWidth(), image.getHeight());
+  const k = big > maxSize * 2 ? (maxSize * 2) / big : 1;
+  const bands = await image.readRasters(k < 1 ? {width: Math.round(image.getWidth() * k), height: Math.round(image.getHeight() * k), resampleMethod: 'nearest'} : {});
+  return {bands, nodata: first.getGDALNoData(), width: first.getWidth(), height: first.getHeight(), samples: first.getSamplesPerPixel()};
 }
