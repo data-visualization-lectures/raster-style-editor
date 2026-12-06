@@ -23,11 +23,11 @@ python3 -m http.server 8000
 ## データと描画
 
 - 標高：[国土地理院 標高タイル（dem_png）](https://maps.gsi.go.jp/development/ichiran.html)。ブラウザ内で Terrarium 形式へ変換して読み込みます。海と欠測は 0m として扱います。
-- 人口密度（`data/japan-population-density-2020.tif`）：[WorldPop](https://hub.worldpop.org/) の 2020 年・1km・国連推計調整済みの人口（CC BY 4.0）を、マス目の面積で割って人/km² にし、Web メルカトルの 1000m 格子に直したもの。
+- 人口密度（`data/japan-population-density-census2020.tif`）：[政府統計の総合窓口（e-Stat）](https://www.e-stat.go.jp/gis)の「令和2年国勢調査」3次メッシュ（約1km）の人口（総務省統計局）を加工して作成。メッシュの人口を面積で割って人/km² にし、Web メルカトルの 500m 格子に最近傍で置き直したもの。人口の記録がないメッシュは値なし。元の表の人口の合計は 126,146,099 人で、2020年国勢調査の総人口と一致します。
 - 衛星画像（`data/fuji-sentinel2-2026-04-11.tif`）：Copernicus Sentinel-2 L2A（2026-04-11、タイル 54STE）の B02・B03・B04・B08・B11・B12 を、富士山周辺で切り出して 25m 格子（地上で約 20m）に直したもの。値は反射率 × 10000。[Sentinel-2 Cloud-Optimized GeoTIFFs](https://registry.opendata.aws/sentinel-2-l2a-cogs/) から取得。Contains modified Copernicus Sentinel data 2026.
 - 描画：[MapLibre GL JS](https://maplibre.org/maplibre-gl-js/docs/) 6.21.0、[OpenLayers](https://openlayers.org/) 10.11.0（GeoTIFF の読み込みに geotiff.js 3.0.5）
 
-データの作り方は `tools/prepare-data.py` にあります。
+データの作り方は `tools/prepare-census-mesh.py`（人口密度）と `tools/prepare-data.py`（衛星画像）にあります。
 
 ## kepler.gl に持ち込む
 

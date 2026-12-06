@@ -22,11 +22,11 @@
 <aside id="panel">
   <nav class="tabs" aria-label="題材"><a href="index.html">標高</a><a class="on" href="single-band.html" aria-current="page">単バンド</a><a href="imagery.html">衛星画像</a></nav>
   <h1>ラスター可視化ラボ</h1>
-  <p class="lead">1つの数値だけを持つラスター（ここでは人口密度）に、色を割り当てます。</p>
+  <p class="lead">1つの数値だけを持つラスター（ここでは国勢調査の人口密度）に、色を割り当てます。</p>
 
   <section>
     <h2>データ</h2>
-    <p class="what" id="data-doc">サンプルの人口密度か、手元の GeoTIFF を使います。</p>
+    <p class="what" id="data-doc">サンプルの人口密度（2020年国勢調査、約1kmのメッシュ）か、手元の GeoTIFF を使います。</p>
     <div class="row">
       <div class="chips">
         <button id="open">手元の GeoTIFF を開く</button><button id="sample" hidden>サンプルに戻す</button>
@@ -59,7 +59,7 @@
         <input type="range" min="0" max="1000" step="1" aria-label="範囲の下限">
         <input type="range" min="0" max="1000" step="1" aria-label="範囲の上限">
       </div>
-      <p class="hint">範囲の外は、端の色で塗りつぶされます。値のないマス目（海など）は透明です。</p>
+      <p class="hint" id="range-doc">範囲の外は、端の色で塗りつぶされます。人口の記録がないメッシュ（海や人の住まない場所）は透明です。</p>
     </div>
   </section>
 
@@ -115,7 +115,7 @@
   </section>
 
   <footer>
-    人口：<a href="https://hub.worldpop.org/geodata/summary?id=35293">WorldPop 2020（1km、国連推計に調整、CC BY 4.0）</a>の人口を、マス目の面積で割って人口密度にしたもの／
+    人口：<a href="https://www.e-stat.go.jp/gis">政府統計の総合窓口（e-Stat）</a>の「令和2年国勢調査」3次メッシュ（約1km）の人口を、メッシュの面積で割って人口密度にしたもの（総務省統計局のデータを加工して作成）／
     描画：OpenLayers 10.11.0
   </footer>
 </aside>
@@ -126,8 +126,8 @@
 import {$, RAMPS, SCALES, METHODS, GSI_PALE, GSI_ATTR, OL_VERSION, rampColors, sampleRamp, hex2rgb, fmt, nice, bindSpan, setChips,
   histogram, drawHistogram, classBreaks, json, bindCode, readOverview} from './lab.js';
 
-const DATA_URL = 'data/japan-population-density-2020.tif';
-const DATA_ATTR = '<a href="https://hub.worldpop.org/">WorldPop</a>';
+const DATA_URL = 'data/japan-population-density-census2020.tif';
+const DATA_ATTR = '<a href="https://www.e-stat.go.jp/gis">令和2年国勢調査（総務省統計局）を加工して作成</a>';
 const PLACES = [
   {name: '日本全体', center: [137.6, 37.6], zoom: 5.4},
   {name: '関東', center: [139.6, 35.8], zoom: 8.2},
@@ -140,7 +140,7 @@ const SCALE_DOC = {
   sqrt: '小さい値の違いを少し広げて見せます。',
   log: '10倍ごとの違いを同じ幅で見せます。人口のように桁が違う値が混ざるデータ向きです。'
 };
-const DEFAULTS = {place: 0, scale: 'log', lo: 10, hi: 20000, ramp: 'ylorrd', rev: false, mode: 'continuous', method: 'quantile', classes: 6, opacity: 1, smooth: false, base: true};
+const DEFAULTS = {place: 0, scale: 'log', lo: 10, hi: 30000, ramp: 'ylorrd', rev: false, mode: 'continuous', method: 'quantile', classes: 6, opacity: 1, smooth: false, base: true};
 let S = structuredClone(DEFAULTS);
 let stats = null; // {sorted, min, max, minPos}
 // いま開いているデータ。file が null ならサンプル
@@ -281,6 +281,7 @@ function sync(fromSlider) {
   setChips($('scale'), S.scale); $('scale-doc').textContent = SCALE_DOC[S.scale];
   $('o-range').textContent = `${fmt(S.lo)} 〜 ${fmt(S.hi)}${D.unit}`;
   $('legtitle').textContent = D.title;
+  $('range-doc').textContent = D.file ? '範囲の外は、端の色で塗りつぶされます。値なしと指定されたマス目は透明です。' : '範囲の外は、端の色で塗りつぶされます。人口の記録がないメッシュ（海や人の住まない場所）は透明です。';
   $('sample').hidden = !D.file; $('row-places').hidden = !!D.file;
   $('base-on').disabled = !D.baseOk;
   $('base-doc').textContent = D.baseOk ? '場所の確認用に、地理院の淡色地図を下に敷きます。' : 'このファイルの座標系には、地図を重ねられません。';
