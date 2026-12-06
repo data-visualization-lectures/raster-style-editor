@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ラスター可視化ラボ｜単バンド</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div id="mapwrap">
+  <div id="map"></div>
+  <div id="status" aria-live="polite">読み込み中…</div>
+  <div id="legend" hidden>
+    <div id="legtitle">人口密度（人/km²）</div>
+    <div class="bar" id="legbar"></div>
+    <div class="ticks" id="legticks"></div>
+    <div class="classes" id="legclasses"></div>
+  </div>
+</div>
+
+<aside id="panel">
+  <nav class="tabs" aria-label="題材"><a href="index.html">標高</a><a class="on" href="single-band.html" aria-current="page">単バンド</a><a href="imagery.html">衛星画像</a></nav>
+  <h1>ラスター可視化ラボ</h1>
+  <p class="lead">1つの数値だけを持つラスター（ここでは人口密度）に、色を割り当てます。</p>
+
+  <section>
+    <h2>場所</h2>
+    <p class="what">都市と地方で、同じ色の割り当てがどう見えるかを比べます。</p>
+    <div class="chips" id="places"></div>
+  </section>
+
+  <section>
+    <h2>値の分布と範囲</h2>
+    <p class="what">どの値からどの値までに色を使うかを決めます。棒は、その値を持つマス目の多さです。</p>
+    <div class="row">
+      <div class="lab"><span>目盛りの取り方</span></div>
+      <div class="chips" id="scale">
+        <button data-v="linear">そのまま</button><button data-v="sqrt">平方根</button><button data-v="log">対数</button>
+      </div>
+      <p class="hint" id="scale-doc"></p>
+    </div>
+    <div class="row">
+      <div class="lab"><span>色を割り当てる範囲</span><output id="o-range"></output></div>
+      <canvas class="hist" id="hist" aria-label="値の分布"></canvas>
+      <div class="span" id="range">
+        <div class="rail"></div><div class="fill"></div>
+        <input type="range" min="0" max="1000" step="1" aria-label="範囲の下限">
+        <input type="range" min="0" max="1000" step="1" aria-label="範囲の上限">
+      </div>
+      <p class="hint">範囲の外は、端の色で塗りつぶされます。値のないマス目（海など）は透明です。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>色の割り当て</h2>
+    <p class="what">値の大小を色の濃淡に置き換えます。なめらかに変えるか、階級に区切るかで読み取り方が変わります。</p>
+    <div class="row">
+      <div class="lab"><span>配色</span></div>
+      <select id="ramp" aria-label="配色"></select>
+      <label class="switch" style="margin-top:6px"><input type="checkbox" id="rev">色の順を逆にする</label>
+    </div>
+    <div class="row">
+      <div class="lab"><span>色の変わり方</span></div>
+      <div class="chips" id="mode">
+        <button data-v="continuous">なめらか</button><button data-v="classes">階級に区切る</button>
+      </div>
+    </div>
+    <div class="row" id="row-method">
+      <div class="lab"><span>区切り方</span></div>
+      <div class="chips" id="method">
+        <button data-v="equal">等間隔</button><button data-v="quantile">分位数</button><button data-v="jenks">自然分類</button><button data-v="geometric">等比</button>
+      </div>
+      <p class="hint" id="method-doc"></p>
+    </div>
+    <div class="row" id="row-classes">
+      <div class="lab"><span>階級の数</span><output id="o-classes"></output></div>
+      <input class="seek" type="range" id="classes" min="2" max="9" step="1" aria-label="階級の数">
+    </div>
+    <div class="row">
+      <div class="lab"><span>不透明度</span><output id="o-opacity"></output></div>
+      <input class="seek" type="range" id="opacity" min="0" max="1" step="0.05" aria-label="不透明度">
+    </div>
+    <div class="row">
+      <label class="switch"><input type="checkbox" id="smooth">マス目のあいだをなめらかにつなぐ（補間）</label>
+      <p class="hint">切ると、データのマス目がそのまま四角く見えます。</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sechead"><h2>地図を下に敷く</h2><label class="switch"><input type="checkbox" id="base-on">表示</label></div>
+    <p class="what">場所の確認用に、地理院の淡色地図を下に敷きます。</p>
+  </section>
+
+  <section>
+    <h2>コードとして持ち出す</h2>
+    <p class="what">いまの見た目を、そのまま動く OpenLayers のコードにします。</p>
+    <div class="codetabs chips" id="codetabs">
+      <button data-v="style" class="on">スタイル定義</button><button data-v="full">ページ全体</button>
+    </div>
+    <pre id="code" tabindex="0"></pre>
+    <div class="copyrow"><button id="copy">コピー</button><span id="copied" aria-live="polite"></span><button id="reset" style="margin-left:auto">初期値に戻す</button></div>
+    <p class="hint" style="margin-top:8px">kepler.gl 用の書き出しは、いまは標高だけです。</p>
+  </section>
+
+  <footer>
+    人口：<a href="https://hub.worldpop.org/geodata/summary?id=35293">WorldPop 2020（1km、国連推計に調整、CC BY 4.0）</a>の人口を、マス目の面積で割って人口密度にしたもの／
+    描画：OpenLayers 10.11.0
+  </footer>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ol@10.11.0/dist/ol.js"></script>
+<script type="module">
+import {$, RAMPS, SCALES, METHODS, GSI_PALE, GSI_ATTR, OL_VERSION, rampColors, sampleRamp, hex2rgb, fmt, nice, bindSpan, setChips,
+  histogram, drawHistogram, classBreaks, json, bindCode, readOverview} from './lab.js';
+
+const DATA_URL = 'data/japan-population-density-2020.tif';
+const DATA_ATTR = '<a href="https://hub.worldpop.org/">WorldPop</a>';
+const PLACES = [
+  {name: '日本全体', center: [137.6, 37.6], zoom: 5.4},
+  {name: '関東', center: [139.6, 35.8], zoom: 8.2},
+  {name: '近畿', center: [135.5, 34.75], zoom: 8.4},
+  {name: '四国', center: [133.6, 33.7], zoom: 8},
+  {name: '北海道', center: [142.8, 43.4], zoom: 6.8}
+];
+const SCALE_DOC = {
+  linear: '値の差がそのまま色の差になります。偏りの大きいデータでは、大半が同じ色に見えます。',
+  sqrt: '小さい値の違いを少し広げて見せます。',
+  log: '10倍ごとの違いを同じ幅で見せます。人口のように桁が違う値が混ざるデータ向きです。'
+};
+const DEFAULTS = {place: 0, scale: 'log', lo: 10, hi: 20000, ramp: 'ylorrd', rev: false, mode: 'continuous', method: 'quantile', classes: 6, opacity: 1, smooth: false, base: true};
+let S = structuredClone(DEFAULTS);
+let stats = null; // {sorted, min, max, minPos}
+
+/* ---- 設定 → 色の指定 ---- */
+const F = () => SCALES[S.scale];
+function domain() {
+  // スライダーとヒストグラムの横軸の両端
+  return [S.scale === 'linear' ? 0 : S.scale === 'sqrt' ? 0 : Math.max(1, stats.minPos), stats.max];
+}
+const toPos = v => { const [a, b] = domain(); return (F().f(v) - F().f(a)) / (F().f(b) - F().f(a)); };
+const fromPos = p => { const [a, b] = domain(); return F().inv(F().f(a) + p * (F().f(b) - F().f(a))); };
+const cols = () => rampColors(S.ramp, S.rev);
+function breaks() { return classBreaks(S.method, stats.sorted, S.classes, S.lo, S.hi); }
+/** 値 → 色 の対応（[値, 色] の並び）。なめらかなときは目盛りの取り方に沿って細かく刻む */
+function stops() {
+  const c = cols();
+  const n = S.scale === 'linear' ? c.length : 17;
+  const a = F().f(S.lo), w = F().f(S.hi) - a;
+  const out = [];
+  let prev = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(nice(F().inv(a + (w * i) / (n - 1))), prev + 1e-6);
+    out.push([v, sampleRamp(c, i / (n - 1))]);
+    prev = v;
+  }
+  return out;
+}
+function classColors() { return Array.from({length: S.classes}, (_, i) => sampleRamp(cols(), i / (S.classes - 1))); }
+const rgba = h => [...hex2rgb(h), 1];
+function colorExpr() {
+  const value = ['band', 1];
+  let color;
+  if (S.mode === 'continuous') {
+    color = ['interpolate', ['linear'], value, ...stops().flatMap(([v, c]) => [v, rgba(c)])];
+  } else {
+    const b = breaks(), cc = classColors();
+    color = ['case'];
+    b.forEach((v, i) => color.push(['<', value, v], rgba(cc[i])));
+    color.push(rgba(cc[cc.length - 1]));
+  }
+  // 2番目のバンドは、値のないマス目を 0 とする透明度
+  return ['case', ['==', ['band', 2], 0], [0, 0, 0, 0], color];
+}
+const styleObj = () => ({color: colorExpr()});
+/** ある値がどの色になるか（ヒストグラムと凡例用） */
+function colorOf(v) {
+  if (S.mode === 'continuous') {
+    const t = (F().f(Math.min(Math.max(v, S.lo), S.hi)) - F().f(S.lo)) / (F().f(S.hi) - F().f(S.lo));
+    return sampleRamp(cols(), t);
+  }
+  const b = breaks(), cc = classColors();
+  let i = 0;
+  while (i < b.length && v >= b[i]) i++;
+  return cc[i];
+}
+
+/* ---- 地図 ---- */
+const sourceOptions = () => ({sources: [{url: DATA_URL}], normalize: false, interpolate: S.smooth, attributions: DATA_ATTR});
+let source = new ol.source.GeoTIFF(sourceOptions());
+const dataLayer = new ol.layer.WebGLTile({source, style: {color: [0, 0, 0, 0]}});
+const baseLayer = new ol.layer.Tile({source: new ol.source.XYZ({url: GSI_PALE, attributions: GSI_ATTR, maxZoom: 18, crossOrigin: 'anonymous'})});
+const map = new ol.Map({
+  target: 'map',
+  layers: [baseLayer, dataLayer],
+  view: new ol.View({center: ol.proj.fromLonLat(PLACES[0].center), zoom: PLACES[0].zoom, minZoom: 4, maxZoom: 12}),
+  controls: ol.control.defaults.defaults({attributionOptions: {collapsible: false}}).extend([new ol.control.ScaleLine()])
+});
+window.__map = map;
+function showStatus() {
+  const v = map.getView(), c = ol.proj.toLonLat(v.getCenter());
+  $('status').textContent = `ズーム ${v.getZoom().toFixed(1)}　中心 ${c[1].toFixed(3)}, ${c[0].toFixed(3)}`;
+}
+map.on('moveend', () => { showStatus(); renderCode(); });
+
+let pending = false;
+function apply() {
+  if (!stats || pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    dataLayer.setStyle(styleObj());
+    dataLayer.setOpacity(S.opacity);
+    baseLayer.setVisible(S.base);
+  });
+}
+
+/* ---- 画面 ---- */
+for (const [k, v] of Object.entries(RAMPS)) $('ramp').add(new Option(v.name, k));
+PLACES.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.name; b.onclick = () => goPlace(i); $('places').append(b); });
+function goPlace(i) {
+  S.place = i;
+  map.getView().animate({center: ol.proj.fromLonLat(PLACES[i].center), zoom: PLACES[i].zoom, duration: 900});
+  sync();
+}
+const span = bindSpan($('range'), (a, b) => { S.lo = nice(fromPos(a)); S.hi = nice(fromPos(b)); sync(true); });
+
+function renderHist() {
+  const [a, b] = domain();
+  const bins = histogram(stats.sorted, F().f, a, b, 72);
+  const marks = S.mode === 'classes' ? breaks().map(toPos) : [];
+  drawHistogram($('hist'), {series: [{bins}], colorAt: t => colorOf(fromPos(t)), marks, sel: [toPos(S.lo), toPos(S.hi)]});
+}
+function renderLegend() {
+  $('legend').hidden = false;
+  const cont = S.mode === 'continuous';
+  $('legbar').hidden = !cont; $('legticks').hidden = !cont; $('legclasses').hidden = cont;
+  if (cont) {
+    const n = 24;
+    $('legbar').style.background = 'linear-gradient(to right,' + Array.from({length: n + 1}, (_, i) => sampleRamp(cols(), i / n)).join(',') + ')';
+    const a = F().f(S.lo), w = F().f(S.hi) - a;
+    $('legticks').innerHTML = [0, 0.25, 0.5, 0.75, 1].map(t => `<span>${fmt(F().inv(a + w * t))}</span>`).join('');
+  } else {
+    const b = [S.lo, ...breaks(), S.hi], cc = classColors();
+    $('legclasses').innerHTML = cc.map((c, i) => `<i style="background:${c}"></i><span>${i === 0 ? '' : fmt(b[i])}${i === 0 ? fmt(b[1]) + ' 未満' : i === cc.length - 1 ? ' 以上' : ' 〜 ' + fmt(b[i + 1])}</span>`).join('');
+  }
+}
+
+function sync(fromSlider) {
+  if (!stats) return;
+  // 範囲を、いまの目盛りで表せる範囲に収める
+  const [a, b] = domain();
+  S.lo = Math.min(Math.max(S.lo, a), b); S.hi = Math.min(Math.max(S.hi, a), b);
+  if (S.hi <= S.lo) { S.lo = a; S.hi = b; }
+  if (!fromSlider) span.set(toPos(S.lo), toPos(S.hi));
+  setChips($('scale'), S.scale); $('scale-doc').textContent = SCALE_DOC[S.scale];
+  $('o-range').textContent = `${fmt(S.lo)} 〜 ${fmt(S.hi)} 人/km²`;
+  $('ramp').value = S.ramp; $('rev').checked = S.rev;
+  setChips($('mode'), S.mode); setChips($('method'), S.method); $('method-doc').textContent = METHODS[S.method].doc;
+  const cls = S.mode === 'classes';
+  $('row-method').classList.toggle('off', !cls); $('row-classes').classList.toggle('off', !cls);
+  $('method').querySelectorAll('button').forEach(x => x.disabled = !cls); $('classes').disabled = !cls;
+  $('classes').value = S.classes; $('o-classes').textContent = S.classes;
+  $('opacity').value = S.opacity; $('o-opacity').textContent = Math.round(S.opacity * 100) + '%';
+  $('smooth').checked = S.smooth; $('base-on').checked = S.base;
+  $('places').querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === S.place));
+  renderHist(); renderLegend(); apply(); renderCode();
+}
+
+const on = (id, ev, fn) => $(id).addEventListener(ev, e => { fn(e.target); sync(); });
+$('scale').addEventListener('click', e => { if (e.target.dataset.v) { S.scale = e.target.dataset.v; sync(); } });
+$('mode').addEventListener('click', e => { if (e.target.dataset.v) { S.mode = e.target.dataset.v; sync(); } });
+$('method').addEventListener('click', e => { if (e.target.dataset.v) { S.method = e.target.dataset.v; sync(); } });
+on('ramp', 'change', t => S.ramp = t.value);
+on('rev', 'change', t => S.rev = t.checked);
+on('classes', 'input', t => S.classes = +t.value);
+on('opacity', 'input', t => S.opacity = +t.value);
+on('base-on', 'change', t => S.base = t.checked);
+on('smooth', 'change', t => {
+  S.smooth = t.checked;
+  source = new ol.source.GeoTIFF(sourceOptions());
+  dataLayer.setSource(source);
+});
+$('reset').onclick = () => {
+  const smooth = S.smooth;
+  S = structuredClone(DEFAULTS);
+  if (smooth !== S.smooth) { source = new ol.source.GeoTIFF(sourceOptions()); dataLayer.setSource(source); }
+  goPlace(0);
+};
+window.addEventListener('resize', () => stats && renderHist());
+
+/* ---- 書き出し ---- */
+function codeText(mode) {
+  if (!stats) return '';
+  const st = styleObj();
+  if (mode === 'style') return json(st);
+  const v = map.getView(), c = ol.proj.toLonLat(v.getCenter());
+  const url = new URL(DATA_URL, location.href).href;
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@${OL_VERSION}/ol.css">
+<style>html, body, #map { height: 100%; margin: 0; }</style>
+</head>
+<body>
+<div id="map"></div>
+<!-- OpenLayers の配布版は、GeoTIFF の読み込みに geotiff.js を別途必要とする -->
+<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"><\/script>
+<script src="https://cdn.jsdelivr.net/npm/ol@${OL_VERSION}/dist/ol.js"><\/script>
+<script>
+const source = new ol.source.GeoTIFF({
+  sources: [{url: '${url}'}],
+  normalize: false, // 値をそのまま使う
+  interpolate: ${S.smooth}
+});
+const layer = new ol.layer.WebGLTile({
+  source,
+  opacity: ${S.opacity},
+  style: ${json(st, '  ')}
+});
+new ol.Map({
+  target: 'map',
+  layers: [${S.base ? `
+    new ol.layer.Tile({source: new ol.source.XYZ({
+      url: '${GSI_PALE}',
+      attributions: '${GSI_ATTR}'
+    })}),` : ''}
+    layer
+  ],
+  view: new ol.View({center: ol.proj.fromLonLat([${c[0].toFixed(4)}, ${c[1].toFixed(4)}]), zoom: ${v.getZoom().toFixed(2)}})
+});
+<\/script>
+</body>
+</html>`;
+}
+const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'), copied: $('copied'), text: codeText});
+
+/* ---- データの統計 ---- */
+readOverview(DATA_URL, 1200).then(({bands, nodata}) => {
+  const src = bands[0];
+  const vals = [];
+  for (let i = 0; i < src.length; i++) { const v = src[i]; if (v !== nodata && v === v) vals.push(v); }
+  const sorted = Float64Array.from(vals).sort();
+  let k = 0; while (k < sorted.length && sorted[k] <= 0) k++;
+  stats = {sorted, min: sorted[0], max: sorted[sorted.length - 1], minPos: sorted[Math.min(k, sorted.length - 1)]};
+  sync(); showStatus();
+}).catch(e => { $('status').textContent = 'データを読めませんでした：' + e.message; });
+</script>
+</body>
+</html>

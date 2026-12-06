@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ラスター可視化ラボ｜衛星画像</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<div id="mapwrap">
+  <div id="map"></div>
+  <div id="status" aria-live="polite">読み込み中…</div>
+  <div id="legend" hidden>
+    <div id="legtitle"></div>
+    <div class="bar" id="legbar"></div>
+    <div class="ticks" id="legticks"></div>
+  </div>
+</div>
+
+<aside id="panel">
+  <nav class="tabs" aria-label="題材"><a href="index.html">標高</a><a href="single-band.html">単バンド</a><a class="on" href="imagery.html" aria-current="page">衛星画像</a></nav>
+  <h1>ラスター可視化ラボ</h1>
+  <p class="lead">波長ごとの明るさ（バンド）を複数持つ衛星画像を、色に組み立てます。</p>
+
+  <section>
+    <h2>見せ方</h2>
+    <p class="what">3つのバンドを赤・緑・青に当てるか、2つのバンドから指数を計算して色を付けるかを選びます。</p>
+    <div class="chips" id="view">
+      <button data-v="rgb">バンドを色に当てる</button><button data-v="index">指数を計算する</button>
+    </div>
+  </section>
+
+  <section id="sec-rgb">
+    <h2>バンドの組み合わせ</h2>
+    <p class="what">目に見えない波長を色に当てると、植生や水、雪が見分けやすくなります。</p>
+    <div class="row">
+      <div class="chips" id="rgb-presets"></div>
+      <p class="hint" id="rgb-doc"></p>
+    </div>
+    <div class="row">
+      <div class="bands">
+        <span><i class="swatch" style="background:#e5484d"></i>赤に当てる</span><select id="band-r" aria-label="赤に当てるバンド"></select>
+        <span><i class="swatch" style="background:#30a46c"></i>緑に当てる</span><select id="band-g" aria-label="緑に当てるバンド"></select>
+        <span><i class="swatch" style="background:#3e63dd"></i>青に当てる</span><select id="band-b" aria-label="青に当てるバンド"></select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="lab"><span>明るさに使う反射率の範囲</span><output id="o-rgbrange"></output></div>
+      <canvas class="hist" id="hist-rgb" aria-label="3つのバンドの値の分布"></canvas>
+      <div class="span" id="rgb-range">
+        <div class="rail"></div><div class="fill"></div>
+        <input type="range" min="0" max="1000" step="1" aria-label="範囲の下限">
+        <input type="range" min="0" max="1000" step="1" aria-label="範囲の上限">
+      </div>
+      <p class="hint">下限より暗い所は黒、上限より明るい所は白くつぶれます。線は3つのバンドの分布です。</p>
+    </div>
+    <div class="row">
+      <div class="lab"><span>中間の明るさ（ガンマ）</span><output id="o-gamma"></output></div>
+      <input class="seek" type="range" id="gamma" min="0.4" max="3" step="0.05" aria-label="ガンマ">
+      <p class="hint">1.0 が変換なし。大きくすると、暗い所が持ち上がります。</p>
+    </div>
+  </section>
+
+  <section id="sec-index">
+    <h2>指数</h2>
+    <p class="what">2つのバンドの差を和で割ると、-1〜1 の値になります。明るさの違いに左右されにくい指標です。</p>
+    <div class="row">
+      <div class="chips" id="index-presets"></div>
+      <p class="hint" id="index-doc"></p>
+    </div>
+    <div class="row">
+      <div class="bands">
+        <span>（A − B）÷（A + B）の A</span><select id="band-a" aria-label="指数のバンド A"></select>
+        <span>B</span><select id="band-x" aria-label="指数のバンド B"></select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="lab"><span>色を割り当てる範囲</span><output id="o-idxrange"></output></div>
+      <canvas class="hist" id="hist-idx" aria-label="指数の分布"></canvas>
+      <div class="span" id="idx-range">
+        <div class="rail"></div><div class="fill"></div>
+        <input type="range" min="0" max="1000" step="1" aria-label="範囲の下限">
+        <input type="range" min="0" max="1000" step="1" aria-label="範囲の上限">
+      </div>
+    </div>
+    <div class="row">
+      <div class="lab"><span>配色</span></div>
+      <select id="ramp" aria-label="配色"></select>
+      <label class="switch" style="margin-top:6px"><input type="checkbox" id="rev">色の順を逆にする</label>
+    </div>
+    <div class="row">
+      <div class="lab"><span>色の変わり方</span></div>
+      <div class="chips" id="mode">
+        <button data-v="continuous">なめらか</button><button data-v="classes">階級に区切る</button>
+      </div>
+    </div>
+    <div class="row" id="row-classes">
+      <div class="lab"><span>階級の数</span><output id="o-classes"></output></div>
+      <input class="seek" type="range" id="classes" min="2" max="9" step="1" aria-label="階級の数">
+    </div>
+  </section>
+
+  <section>
+    <h2>コードとして持ち出す</h2>
+    <p class="what">いまの見た目を、そのまま動く OpenLayers のコードにします。</p>
+    <div class="codetabs chips" id="codetabs">
+      <button data-v="style" class="on">スタイル定義</button><button data-v="full">ページ全体</button>
+    </div>
+    <pre id="code" tabindex="0"></pre>
+    <div class="copyrow"><button id="copy">コピー</button><span id="copied" aria-live="polite"></span><button id="reset" style="margin-left:auto">初期値に戻す</button></div>
+    <p class="hint" style="margin-top:8px">kepler.gl 用の書き出しは、いまは標高だけです。</p>
+  </section>
+
+  <footer>
+    画像：Copernicus Sentinel-2（2026年4月11日、富士山周辺、L2A）を約20mに縮小したもの。<a href="https://registry.opendata.aws/sentinel-2-l2a-cogs/">Sentinel-2 Cloud-Optimized GeoTIFFs</a> から取得／
+    描画：OpenLayers 10.11.0
+  </footer>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ol@10.11.0/dist/ol.js"></script>
+<script type="module">
+import {$, RAMPS, OL_VERSION, rampColors, sampleRamp, hex2rgb, fmt, bindSpan, setChips, histogram, drawHistogram, json, bindCode, readOverview} from './lab.js';
+
+const DATA_URL = 'data/fuji-sentinel2-2026-04-11.tif';
+const DATA_ATTR = 'Contains modified Copernicus Sentinel data 2026';
+const BANDS = [
+  {n: 1, id: 'B02', name: '青'}, {n: 2, id: 'B03', name: '緑'}, {n: 3, id: 'B04', name: '赤'},
+  {n: 4, id: 'B08', name: '近赤外'}, {n: 5, id: 'B11', name: '短波長赤外 1'}, {n: 6, id: 'B12', name: '短波長赤外 2'}
+];
+const ALPHA = 7; // 値のない画素を 0 とする透明度のバンド
+const RGB_MAX = 6000; // スライダーの右端（反射率 × 10000）
+const RGB_PRESETS = [
+  {name: '見た目どおり', r: 3, g: 2, b: 1, hi: 2500, doc: '赤・緑・青のバンドをそのまま当てます。人の目で見た色に近くなります。'},
+  {name: '植生を赤く', r: 4, g: 3, b: 2, hi: 4500, doc: '近赤外を赤に当てます。葉は近赤外を強く反射するので、植生が赤く浮かびます。'},
+  {name: '短波長赤外', r: 6, g: 4, b: 3, hi: 4500, doc: '短波長赤外を赤に当てます。雪は青緑に、裸地や市街地は赤紫に、植生は緑に分かれます。'},
+  {name: '農地と水', r: 5, g: 4, b: 1, hi: 4500, doc: '短波長赤外・近赤外・青の組み合わせ。作物のある畑は明るい緑、水は黒く見えます。'}
+];
+const INDEX_PRESETS = [
+  {name: '植生（NDVI）', a: 4, b: 3, lo: -0.2, hi: 0.9, ramp: 'rdylgn', rev: false, doc: '近赤外と赤の差。葉が茂るほど 1 に近づきます。'},
+  {name: '水（NDWI）', a: 2, b: 4, lo: -0.6, hi: 0.6, ramp: 'brbg', rev: false, doc: '緑と近赤外の差。水面で高くなります。'},
+  {name: '雪（NDSI）', a: 2, b: 5, lo: -0.6, hi: 0.9, ramp: 'rdbu', rev: false, doc: '緑と短波長赤外の差。雪は短波長赤外をほとんど反射しないので高くなります。'},
+  {name: '市街地（NDBI）', a: 5, b: 4, lo: -0.6, hi: 0.4, ramp: 'rdbu', rev: true, doc: '短波長赤外と近赤外の差。建物や裸地で高くなります。'}
+];
+const DEFAULTS = {view: 'rgb', r: 3, g: 2, b: 1, lo: 0, hi: 2500, gamma: 1.4, a: 4, x: 3, ilo: -0.2, ihi: 0.9, ramp: 'rdylgn', rev: false, mode: 'continuous', classes: 6};
+let S = structuredClone(DEFAULTS);
+let data = null; // {bands: [配列 × 6], valid: 有効な画素の番号}
+
+/* ---- 設定 → 色の指定 ---- */
+const cols = () => rampColors(S.ramp, S.rev);
+const rgba = h => [...hex2rgb(h), 1];
+const classColors = () => Array.from({length: S.classes}, (_, i) => sampleRamp(cols(), i / (S.classes - 1)));
+const round3 = v => Math.round(v * 1000) / 1000;
+function indexStops() {
+  const c = cols();
+  if (S.mode === 'continuous') return c.map((h, i) => [round3(S.ilo + ((S.ihi - S.ilo) * i) / (c.length - 1)), h]);
+  return null;
+}
+function indexBreaks() { return Array.from({length: S.classes - 1}, (_, i) => round3(S.ilo + ((S.ihi - S.ilo) * (i + 1)) / S.classes)); }
+function colorOfIndex(v) {
+  if (S.mode === 'continuous') return sampleRamp(cols(), (Math.min(Math.max(v, S.ilo), S.ihi) - S.ilo) / (S.ihi - S.ilo));
+  const b = indexBreaks(), cc = classColors();
+  let i = 0;
+  while (i < b.length && v >= b[i]) i++;
+  return cc[i];
+}
+function styleObj() {
+  const transparent = ['==', ['band', ALPHA], 0];
+  if (S.view === 'rgb') {
+    const ch = n => ['^', ['clamp', ['/', ['-', ['band', n], S.lo], S.hi - S.lo], 0, 1], round3(1 / S.gamma)];
+    return {color: ['case', transparent, [0, 0, 0, 0], ['array', ch(S.r), ch(S.g), ch(S.b), 1]]};
+  }
+  const a = ['band', S.a], b = ['band', S.x];
+  const value = ['/', ['-', a, b], ['+', a, b]];
+  let color;
+  if (S.mode === 'continuous') color = ['interpolate', ['linear'], value, ...indexStops().flatMap(([v, c]) => [v, rgba(c)])];
+  else {
+    const cc = classColors();
+    color = ['case'];
+    indexBreaks().forEach((v, i) => color.push(['<', value, v], rgba(cc[i])));
+    color.push(rgba(cc[cc.length - 1]));
+  }
+  return {color: ['case', transparent, [0, 0, 0, 0], color]};
+}
+
+/* ---- 地図 ---- */
+const source = new ol.source.GeoTIFF({sources: [{url: DATA_URL, nodata: 0}], normalize: false, attributions: DATA_ATTR});
+const layer = new ol.layer.WebGLTile({source, style: {color: [0, 0, 0, 0]}});
+const map = new ol.Map({
+  target: 'map', layers: [layer], view: source.getView(),
+  controls: ol.control.defaults.defaults({attributionOptions: {collapsible: false}}).extend([new ol.control.ScaleLine()])
+});
+window.__map = map;
+function showStatus() {
+  const v = map.getView();
+  if (!v.getCenter()) return;
+  const c = ol.proj.toLonLat(v.getCenter());
+  $('status').textContent = `ズーム ${v.getZoom().toFixed(1)}　中心 ${c[1].toFixed(3)}, ${c[0].toFixed(3)}`;
+}
+map.on('moveend', () => { showStatus(); renderCode(); });
+let pending = false;
+function apply() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; layer.setStyle(styleObj()); });
+}
+
+/* ---- 画面 ---- */
+['band-r', 'band-g', 'band-b', 'band-a', 'band-x'].forEach(id => BANDS.forEach(b => $(id).add(new Option(`${b.id}　${b.name}`, b.n))));
+['rdylgn', 'brbg', 'rdbu', 'viridis', 'magma', 'gray'].forEach(k => $('ramp').add(new Option(RAMPS[k].name, k)));
+RGB_PRESETS.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.name; b.dataset.v = i; $('rgb-presets').append(b); });
+INDEX_PRESETS.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.name; b.dataset.v = i; $('index-presets').append(b); });
+const rgbSpan = bindSpan($('rgb-range'), (a, b) => { S.lo = Math.round(a * RGB_MAX / 10) * 10; S.hi = Math.round(b * RGB_MAX / 10) * 10; sync(true); });
+const idxSpan = bindSpan($('idx-range'), (a, b) => { S.ilo = round3(a * 2 - 1); S.ihi = round3(b * 2 - 1); sync(true); });
+
+function renderHists() {
+  if (!data) return;
+  if (S.view === 'rgb') {
+    const colors = ['#e5484d', '#30a46c', '#3e63dd'];
+    const series = [S.r, S.g, S.b].map((n, i) => {
+      const src = data.bands[n - 1], v = new Float32Array(data.valid.length);
+      for (let k = 0; k < v.length; k++) v[k] = src[data.valid[k]];
+      return {bins: histogram(v, x => x, 0, RGB_MAX, 90), color: colors[i]};
+    });
+    drawHistogram($('hist-rgb'), {series, sel: [S.lo / RGB_MAX, S.hi / RGB_MAX]});
+  } else {
+    const A = data.bands[S.a - 1], B = data.bands[S.x - 1], v = new Float32Array(data.valid.length);
+    for (let k = 0; k < v.length; k++) { const i = data.valid[k]; v[k] = (A[i] - B[i]) / (A[i] + B[i]); }
+    const marks = S.mode === 'classes' ? indexBreaks().map(x => (x + 1) / 2) : [];
+    drawHistogram($('hist-idx'), {series: [{bins: histogram(v, x => x, -1, 1, 90)}], colorAt: t => colorOfIndex(t * 2 - 1), marks, sel: [(S.ilo + 1) / 2, (S.ihi + 1) / 2]});
+  }
+}
+function renderLegend() {
+  const idx = S.view === 'index';
+  $('legend').hidden = !idx;
+  if (!idx) return;
+  const A = BANDS[S.a - 1], B = BANDS[S.x - 1];
+  $('legtitle').textContent = `（${A.id} − ${B.id}）÷（${A.id} + ${B.id}）`;
+  const n = S.mode === 'continuous' ? 24 : S.classes;
+  const stops = S.mode === 'continuous'
+    ? Array.from({length: n + 1}, (_, i) => sampleRamp(cols(), i / n))
+    : classColors().flatMap((c, i) => [`${c} ${(i / n) * 100}%`, `${c} ${((i + 1) / n) * 100}%`]);
+  $('legbar').style.background = `linear-gradient(to right,${stops.join(',')})`;
+  $('legticks').innerHTML = [0, 0.5, 1].map(t => `<span>${fmt(S.ilo + (S.ihi - S.ilo) * t)}</span>`).join('');
+}
+function sync(fromSlider) {
+  setChips($('view'), S.view);
+  $('sec-rgb').hidden = S.view !== 'rgb'; $('sec-index').hidden = S.view !== 'index';
+  $('band-r').value = S.r; $('band-g').value = S.g; $('band-b').value = S.b;
+  const rp = RGB_PRESETS.findIndex(p => p.r === S.r && p.g === S.g && p.b === S.b);
+  setChips($('rgb-presets'), rp); $('rgb-doc').textContent = rp >= 0 ? RGB_PRESETS[rp].doc : '自分で選んだ組み合わせです。';
+  $('o-rgbrange').textContent = `${(S.lo / 10000).toFixed(3)} 〜 ${(S.hi / 10000).toFixed(3)}`;
+  $('gamma').value = S.gamma; $('o-gamma').textContent = S.gamma.toFixed(2);
+  $('band-a').value = S.a; $('band-x').value = S.x;
+  const ip = INDEX_PRESETS.findIndex(p => p.a === S.a && p.b === S.x);
+  setChips($('index-presets'), ip); $('index-doc').textContent = ip >= 0 ? INDEX_PRESETS[ip].doc : '自分で選んだ組み合わせです。';
+  $('o-idxrange').textContent = `${S.ilo.toFixed(2)} 〜 ${S.ihi.toFixed(2)}`;
+  $('ramp').value = S.ramp; $('rev').checked = S.rev;
+  setChips($('mode'), S.mode);
+  $('row-classes').classList.toggle('off', S.mode !== 'classes'); $('classes').disabled = S.mode !== 'classes';
+  $('classes').value = S.classes; $('o-classes').textContent = S.classes;
+  if (!fromSlider) { rgbSpan.set(S.lo / RGB_MAX, S.hi / RGB_MAX); idxSpan.set((S.ilo + 1) / 2, (S.ihi + 1) / 2); }
+  renderHists(); renderLegend(); apply(); renderCode();
+}
+
+const on = (id, ev, fn) => $(id).addEventListener(ev, e => { fn(e.target); sync(); });
+$('view').addEventListener('click', e => { if (e.target.dataset.v) { S.view = e.target.dataset.v; sync(); } });
+$('mode').addEventListener('click', e => { if (e.target.dataset.v) { S.mode = e.target.dataset.v; sync(); } });
+$('rgb-presets').addEventListener('click', e => { const p = RGB_PRESETS[e.target.dataset.v]; if (p) { S.r = p.r; S.g = p.g; S.b = p.b; S.lo = 0; S.hi = p.hi; sync(); } });
+$('index-presets').addEventListener('click', e => {
+  const p = INDEX_PRESETS[e.target.dataset.v];
+  if (p) { S.a = p.a; S.x = p.b; S.ilo = p.lo; S.ihi = p.hi; S.ramp = p.ramp; S.rev = p.rev; sync(); }
+});
+on('band-r', 'change', t => S.r = +t.value); on('band-g', 'change', t => S.g = +t.value); on('band-b', 'change', t => S.b = +t.value);
+on('band-a', 'change', t => S.a = +t.value); on('band-x', 'change', t => S.x = +t.value);
+on('gamma', 'input', t => S.gamma = +t.value);
+on('ramp', 'change', t => S.ramp = t.value); on('rev', 'change', t => S.rev = t.checked);
+on('classes', 'input', t => S.classes = +t.value);
+$('reset').onclick = () => { S = structuredClone(DEFAULTS); sync(); };
+window.addEventListener('resize', renderHists);
+
+/* ---- 書き出し ---- */
+function codeText(mode) {
+  const st = styleObj();
+  if (mode === 'style') return json(st);
+  const url = new URL(DATA_URL, location.href).href;
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@${OL_VERSION}/ol.css">
+<style>html, body, #map { height: 100%; margin: 0; }</style>
+</head>
+<body>
+<div id="map"></div>
+<!-- OpenLayers の配布版は、GeoTIFF の読み込みに geotiff.js を別途必要とする -->
+<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"><\/script>
+<script src="https://cdn.jsdelivr.net/npm/ol@${OL_VERSION}/dist/ol.js"><\/script>
+<script>
+// バンド：1 = B02 青、2 = B03 緑、3 = B04 赤、4 = B08 近赤外、5 = B11、6 = B12（短波長赤外）
+// 7 = 値のない画素を 0 とする透明度。値は反射率 × 10000
+const source = new ol.source.GeoTIFF({
+  sources: [{url: '${url}', nodata: 0}],
+  normalize: false, // 値をそのまま使う
+  attributions: '${DATA_ATTR}'
+});
+const layer = new ol.layer.WebGLTile({
+  source,
+  style: ${json(st, '  ')}
+});
+new ol.Map({target: 'map', layers: [layer], view: source.getView()});
+<\/script>
+</body>
+</html>`;
+}
+const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'), copied: $('copied'), text: codeText});
+
+sync();
+source.getView().then(showStatus);
+readOverview(DATA_URL, 400).then(({bands}) => {
+  const valid = [];
+  for (let i = 0; i < bands[0].length; i++) if (bands[0][i] > 0) valid.push(i);
+  data = {bands, valid: Int32Array.from(valid)};
+  renderHists();
+}).catch(e => { $('status').textContent = '分布を読めませんでした：' + e.message; });
+</script>
+</body>
+</html>

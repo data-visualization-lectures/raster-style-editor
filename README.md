@@ -2,14 +2,15 @@
 
 GIS のラスターデータの見た目を、つまみを動かしながら決めていくためのツールです。決めた設定は、そのまま動く MapLibre GL JS のコードとして持ち出せます。
 
-## いまできること（標高モード）
+## できること
 
-- 段彩：配色、色を割り当てる標高の範囲、なめらか／段階に区切る、段階の数、不透明度
-- 陰影：計算方式（standard / basic / combined / igor / multidirectional）、光源の方位と高さ、強さ、色
-- 立体：3D 地形の表示と高さの強調
-- コードの書き出し：レイヤー定義だけ、ページ全体、kepler.gl 用
+題材ごとに3つのページがあります。
 
-単バンド（人口メッシュなど）と衛星画像のモードは、これから加えます。
+- **標高**（`index.html`、MapLibre GL JS）：段彩、陰影、立体。書き出しはレイヤー定義、ページ全体、kepler.gl 用
+- **単バンド**（`single-band.html`、OpenLayers）：人口密度を題材に、値の分布、色を割り当てる範囲、目盛りの取り方（線形・平方根・対数）、配色、階級の区切り方（等間隔・分位数・自然分類・等比）、補間の有無
+- **衛星画像**（`imagery.html`、OpenLayers）：Sentinel-2 を題材に、バンドの組み合わせ、明るさの範囲とガンマ、2バンドの指数（NDVI など）と配色
+
+単バンドと衛星画像の書き出しは、スタイル定義とページ全体（OpenLayers）です。
 
 ## 使い方
 
@@ -22,7 +23,11 @@ python3 -m http.server 8000
 ## データと描画
 
 - 標高：[国土地理院 標高タイル（dem_png）](https://maps.gsi.go.jp/development/ichiran.html)。ブラウザ内で Terrarium 形式へ変換して読み込みます。海と欠測は 0m として扱います。
-- 描画：[MapLibre GL JS](https://maplibre.org/maplibre-gl-js/docs/) 6.21.0
+- 人口密度（`data/japan-population-density-2020.tif`）：[WorldPop](https://hub.worldpop.org/) の 2020 年・1km・国連推計調整済みの人口（CC BY 4.0）を、マス目の面積で割って人/km² にし、Web メルカトルの 1000m 格子に直したもの。
+- 衛星画像（`data/fuji-sentinel2-2026-04-11.tif`）：Copernicus Sentinel-2 L2A（2026-04-11、タイル 54STE）の B02・B03・B04・B08・B11・B12 を、富士山周辺で切り出して 25m 格子（地上で約 20m）に直したもの。値は反射率 × 10000。[Sentinel-2 Cloud-Optimized GeoTIFFs](https://registry.opendata.aws/sentinel-2-l2a-cogs/) から取得。Contains modified Copernicus Sentinel data 2026.
+- 描画：[MapLibre GL JS](https://maplibre.org/maplibre-gl-js/docs/) 6.21.0、[OpenLayers](https://openlayers.org/) 10.11.0（GeoTIFF の読み込みに geotiff.js 3.0.5）
+
+データの作り方は `tools/prepare-data.py` にあります。
 
 ## kepler.gl に持ち込む
 
