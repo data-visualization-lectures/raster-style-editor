@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kepler.gl と同じ MapLibre 3.6.2 での見え方｜ラスター可視化ラボ</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css">
+<style>
+html,body,#map{height:100%;margin:0}
+#note{position:absolute;left:12px;top:12px;background:#fff;color:#1c1b19;border:1px solid #ccc;border-radius:8px;padding:6px 12px;font:14px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;max-width:60ch}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="note">kepler.gl（dataviz.jp 版）と同じ MapLibre GL JS 3.6.2 で描いています。</div>
+<script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+<script type="module">
+import {registerRasterStyleLabProtocols} from './raster-style-lab-protocols.js';
+registerRasterStyleLabProtocols(maplibregl);
+
+// ラボから渡される形：#<lng>/<lat>/<zoom>/<スタイルの data: URL>
+// スタイルの URL は符号化されたまま使う（中の # を保つため）
+const [lng, lat, zoom, ...rest] = location.hash.slice(1).split('/');
+const styleUrl = rest.join('/');
+if (!styleUrl) {
+  document.getElementById('note').textContent = 'ラスター可視化ラボの「kepler と同じ版で確認」から開いてください。';
+} else {
+  window.__map = new maplibregl.Map({container: 'map', style: styleUrl, center: [+lng, +lat], zoom: +zoom});
+  window.__map.addControl(new maplibregl.NavigationControl(), 'top-right');
+}
+</script>
+</body>
+</html>
