@@ -118,11 +118,20 @@
     <h2>コードとして持ち出す</h2>
     <p class="what">いまの見た目を、そのまま動く OpenLayers のコードにします。</p>
     <div class="codetabs chips" id="codetabs">
-      <button data-v="style" class="on">スタイル定義</button><button data-v="full">ページ全体</button>
+      <button data-v="style" class="on">スタイル定義</button><button data-v="full">ページ全体</button><button data-v="kepler">kepler.gl 用</button>
+    </div>
+    <div id="keplernote" hidden>
+      <div class="row" id="row-cogurl" hidden>
+        <div class="lab"><span>公開した GeoTIFF の URL</span></div>
+        <input type="url" id="cog-url" placeholder="https://…/file.tif" aria-label="公開した GeoTIFF の URL" style="width:100%;margin-top:4px;font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)">
+        <p class="hint">kepler.gl はこの URL から直接読みます。Web メルカトル（EPSG:3857）の Cloud Optimized GeoTIFF を、ほかのサイトから読める設定（CORS）で置いてください。</p>
+      </div>
+      <p class="hint">kepler.gl（dataviz.jp 版）の「マップスタイル追加」で、スタイル URL の欄にこの文字列を貼り付けます。背景地図として、データのレイヤーの下に描かれます。</p>
+      <ul class="hint" id="keplerlimits"></ul>
+      <p class="hint" id="keplerpreview-row"><a id="keplerpreview" target="_blank" rel="noopener">kepler と同じ版（MapLibre 3.6.2）で確認する</a></p>
     </div>
     <pre id="code" tabindex="0"></pre>
     <div class="copyrow"><button id="copy">コピー</button><span id="copied" aria-live="polite"></span><button id="reset" style="margin-left:auto">初期値に戻す</button></div>
-    <p class="hint" style="margin-top:8px">kepler.gl 用の書き出しは、いまは標高だけです。</p>
   </section>
 
   <footer>
@@ -134,7 +143,8 @@
 <script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/ol@10.11.0/dist/ol.js"></script>
 <script type="module">
-import {$, RAMPS, OL_VERSION, rampColors, sampleRamp, hex2rgb, fmt, bindSpan, setChips, histogram, drawHistogram, json, bindCode, readOverview} from './lab.js';
+import {$, RAMPS, OL_VERSION, rampColors, sampleRamp, hex2rgb, fmt, bindSpan, setChips, histogram, drawHistogram, json, bindCode, readOverview,
+  keplerStyle, keplerUrl, keplerProblem, keplerPreviewHref} from './lab.js';
 
 const DATA_URL = 'data/fuji-sentinel2-2026-04-11.tif';
 const DATA_ATTR = 'Contains modified Copernicus Sentinel data 2026';
@@ -161,6 +171,7 @@ const INDEX_PRESETS = [
 const DEFAULTS = {view: 'rgb', r: 3, g: 2, b: 1, lo: 0, hi: 2500, gamma: 1.4, a: 4, x: 3, ilo: -0.2, ihi: 0.9, ramp: 'rdylgn', rev: false, mode: 'continuous', classes: 6};
 let S = structuredClone(DEFAULTS);
 let data = null; // {bands: [配列 × 6], valid: 有効な画素の番号}
+let info = null; // readOverview の結果（座標系、範囲、解像度）
 
 /* ---- 設定 → 色の指定 ---- */
 const cols = () => rampColors(S.ramp, S.rev);
@@ -319,7 +330,8 @@ async function openFile(file) {
   if (file.size > 500 * 1024 * 1024) { note('500MB を超えるファイルは開けません。'); return; }
   note('読み込み中…');
   try {
-    const {bands, nodata, width, height, samples} = await readOverview(file, 400);
+    const ov = await readOverview(file, 400);
+    const {bands, nodata, width, height, samples} = ov;
     if (samples < 2) throw new Error('バンドが1つのファイルです。「単バンド」のページで開いてください');
     const before = data;
     setData(bands, nodata);
@@ -343,6 +355,7 @@ async function openFile(file) {
     S = {...structuredClone(DEFAULTS), r: Math.min(3, samples), g: Math.min(2, samples), b: 1, a: Math.min(4, samples), x: Math.min(3, samples) === Math.min(4, samples) ? 1 : Math.min(3, samples),
       lo: Math.max(0, snap(qs(0.02))), hi: snap(qs(0.98)), gamma: 1, ilo: -1, ihi: 1};
     if (S.hi <= S.lo) { S.lo = 0; S.hi = D.max; }
+    info = ov; $('cog-url').value = '';
     fillBandSelects();
     source = makeSource(); layer.setSource(source); map.setView(source.getView());
     const msg = [`${file.name}（${width} × ${height}、${samples} バンド）`];
@@ -354,16 +367,17 @@ async function openFile(file) {
   }
 }
 function loadSample() {
-  readOverview(DATA_URL, 400).then(({bands}) => {
+  readOverview(DATA_URL, 400).then(ov => {
     if (D.file) return;
-    setData(bands, 0);
-    renderHists();
+    setData(ov.bands, 0);
+    info = ov;
+    renderHists(); renderCode();
   }).catch(e => { $('status').textContent = '分布を読めませんでした：' + e.message; });
 }
 $('open').onclick = () => $('file').click();
 $('file').addEventListener('change', e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ''; });
 $('sample').onclick = () => {
-  D = SAMPLE; S = structuredClone(DEFAULTS); data = null; note('');
+  D = SAMPLE; S = structuredClone(DEFAULTS); data = null; info = null; note('');
   fillBandSelects();
   source = makeSource(); layer.setSource(source); map.setView(source.getView());
   sync(); source.getView().then(showStatus); loadSample();
@@ -374,7 +388,20 @@ dropZone.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTra
 window.addEventListener('resize', renderHists);
 
 /* ---- 書き出し ---- */
+function keplerSpec() {
+  if (S.view === 'rgb') return {kind: 'rgb', bands: [S.r, S.g, S.b], lo: S.lo, hi: S.hi, gamma: S.gamma};
+  if (S.mode === 'continuous') return {kind: 'index', a: S.a, b: S.x, stops: indexStops().map(([v, c]) => [v, c.slice(1)])};
+  const b = indexBreaks(), cc = classColors();
+  return {kind: 'index', a: S.a, b: S.x, step: cc.map((c, i) => [i === 0 ? null : b[i - 1], c.slice(1)])};
+}
+function keplerStyleNow() {
+  return keplerStyle({info, url: keplerCogUrl(), spec: keplerSpec(), smooth: false, name: 'ラスター可視化ラボ（衛星画像）'});
+}
 function codeText(mode) {
+  if (mode === 'kepler') {
+    const problem = keplerProblem(info, keplerCogUrl());
+    return problem || keplerUrl(keplerStyleNow());
+  }
   const st = styleObj();
   if (mode === 'style') return json(st);
   const url = D.file ? D.file.name : new URL(DATA_URL, location.href).href;
@@ -410,7 +437,30 @@ new ol.Map({target: 'map', layers: [layer], view: source.getView()});
 </body>
 </html>`;
 }
-const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'), copied: $('copied'), text: codeText});
+const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'), copied: $('copied'), text: codeText,
+  onRender: mode => {
+    const problem = keplerProblem(info, keplerCogUrl());
+    keplerNote(mode, problem ? null : keplerStyleNow(), problem, S.view === 'index' ? ['凡例は kepler.gl には出ません。'] : []);
+  }});
+/* ---- kepler.gl 用 ---- */
+function keplerCogUrl() { return D.file ? $('cog-url').value.trim() : new URL(DATA_URL, location.href).href; }
+function keplerNote(mode, style, problem, limits) {
+  const show = mode === 'kepler';
+  $('keplernote').hidden = !show; $('code').classList.toggle('wrap', show);
+  if (!show) return;
+  $('row-cogurl').hidden = !D.file;
+  $('keplerlimits').innerHTML = limits.map(t => `<li>${t}</li>`).join('');
+  $('keplerpreview-row').hidden = !!problem;
+  if (!problem) {
+    const [x0, y0, x1, y1] = info.bbox, v = map.getView();
+    const c = v.getProjection().getCode() === 'EPSG:3857' ? ol.proj.toLonLat(v.getCenter()) : ol.proj.toLonLat([(x0 + x1) / 2, (y0 + y1) / 2]);
+    // GeoTIFF から作った表示はズームの番号の付け方が地図と違うので、解像度からズームを求める
+    const zoom = Math.log2(156543.03392804097 / v.getResolution());
+    $('keplerpreview').href = keplerPreviewHref(style, c, Math.max(1, zoom));
+  }
+}
+$('cog-url').addEventListener('input', () => renderCode());
+
 
 sync();
 source.getView().then(showStatus);

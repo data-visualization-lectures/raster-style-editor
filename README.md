@@ -10,7 +10,7 @@ GIS のラスターデータの見た目を、つまみを動かしながら決�
 - **単バンド**（`single-band.html`、OpenLayers）：人口密度を題材に、値の分布、色を割り当てる範囲、目盛りの取り方（線形・平方根・対数）、配色、階級の区切り方（等間隔・分位数・自然分類・等比）、補間の有無。手元の GeoTIFF も開けます（1番目のバンドを使用。ファイルはブラウザの中だけで読みます）
 - **衛星画像**（`imagery.html`、OpenLayers）：Sentinel-2 を題材に、バンドの組み合わせ、明るさの範囲とガンマ、2バンドの指数（NDVI など）と配色。手元の複数バンドの GeoTIFF も開けます
 
-単バンドと衛星画像の書き出しは、スタイル定義とページ全体（OpenLayers）です。
+単バンドと衛星画像の書き出しは、スタイル定義とページ全体（OpenLayers）と、kepler.gl 用です。
 
 ## 使い方
 
@@ -33,6 +33,7 @@ python3 -m http.server 8000
 
 「コードとして持ち出す」の「kepler.gl 用」は、スタイル全体を 1 つの `data:` URL にして出します。kepler.gl の「地図スタイルを追加」でスタイル URL の欄に貼り付けます。
 
-- kepler.gl 側に `kepler/raster-style-lab-protocols.js` の登録が必要です（`gsidem://` と `gsirelief://`）。
+- kepler.gl 側に `kepler/raster-style-lab-protocols.js` の登録が必要です（`gsidem://`、`gsirelief://`、`labcog://`）。`labcog://` には geotiff.js を渡します。
 - kepler.gl（dataviz.jp 版）の MapLibre は 3.6.2 で `color-relief` を持たないため、段彩はタイル変換の中で色を塗り、画像レイヤーとして渡します。陰影は standard のみ、立体は対象外です。
 - `kepler/preview-maplibre3.html` は、同じ MapLibre 3.6.2 での見え方を確かめるページです。
+- 単バンドと衛星画像の「kepler.gl 用」は `labcog://` を使います。Web メルカトル（EPSG:3857）の Cloud Optimized GeoTIFF を、kepler.gl からタイルの範囲ごとに直接読みます。GeoTIFF は https で、ほかのサイトから読める設定（CORS）で公開されている必要があります。手元のファイルを使うときは、公開した URL を入力します。

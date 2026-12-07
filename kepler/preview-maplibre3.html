@@ -14,9 +14,10 @@ html,body,#map{height:100%;margin:0}
 <div id="map"></div>
 <div id="note">kepler.gl（dataviz.jp 版）と同じ MapLibre GL JS 3.6.2 で描いています。</div>
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
 <script type="module">
 import {registerRasterStyleLabProtocols} from './raster-style-lab-protocols.js';
-registerRasterStyleLabProtocols(maplibregl);
+registerRasterStyleLabProtocols(maplibregl, GeoTIFF);
 
 // ラボから渡される形：#<lng>/<lat>/<zoom>/<スタイルの data: URL>
 // スタイルの URL は符号化されたまま使う（中の # を保つため）

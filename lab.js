@@ -257,9 +257,10 @@ export function json(o, indent = '') {
 }
 
 /** 「コードとして持ち出す」の表示とコピー */
-export function bindCode({tabs, pre, copy, copied, text}) {
+export function bindCode({tabs, pre, copy, copied, text, onRender}) {
   let mode = tabs.querySelector('button.on').dataset.v;
   const render = () => {
+    if (onRender) onRender(mode);
     const t = text(mode);
     if (pre.textContent !== t) pre.textContent = t;
   };
@@ -301,5 +302,51 @@ export async function readOverview(src, maxSize = 1200) {
   const big = Math.max(image.getWidth(), image.getHeight());
   const k = big > maxSize * 2 ? (maxSize * 2) / big : 1;
   const bands = await image.readRasters(k < 1 ? {width: Math.round(image.getWidth() * k), height: Math.round(image.getHeight() * k), resampleMethod: 'nearest'} : {});
-  return {bands, nodata: first.getGDALNoData(), width: first.getWidth(), height: first.getHeight(), samples: first.getSamplesPerPixel()};
+  const keys = (first.getGeoKeys ? first.getGeoKeys() : first.geoKeys) || {};
+  const epsg = keys.ProjectedCSTypeGeoKey;
+  return {bands, nodata: first.getGDALNoData(), width: first.getWidth(), height: first.getHeight(), samples: first.getSamplesPerPixel(),
+    epsg: epsg || null, bbox: first.getBoundingBox(), resolution: Math.abs(first.getResolution()[0])};
+}
+
+/* ---- kepler.gl 用の書き出し（labcog:// を使う背景地図のスタイル） ---- */
+
+const WORLD = 20037508.342789244;
+const lonOf = x => (x / WORLD) * 180;
+const latOf = y => (Math.atan(Math.exp((y / WORLD) * Math.PI)) * 360) / Math.PI - 90;
+
+/**
+ * info: readOverview の結果（epsg、bbox、resolution）
+ * url: GeoTIFF の公開 URL、spec: 塗り方、opacity: 不透明度、smooth: 補間、base: 淡色地図を下に敷くか
+ */
+export function keplerStyle({info, url, spec, opacity = 1, smooth = false, base = false, name}) {
+  const [x0, y0, x1, y1] = info.bbox;
+  const bounds = [lonOf(x0), latOf(y0), lonOf(x1), latOf(y1)].map(v => Math.round(v * 1e5) / 1e5);
+  // データの解像度より細かくなるズームまでタイルを作り、それより先は拡大して見せる
+  const maxzoom = Math.min(18, Math.max(1, Math.ceil(Math.log2((WORLD * 2) / 256 / info.resolution))));
+  const tiles = `labcog://{z}/{x}/{y}/${encodeURIComponent(url)}#${encodeURIComponent(JSON.stringify(spec))}`;
+  const sources = {data: {type: 'raster', tiles: [tiles], tileSize: 256, maxzoom, bounds}};
+  const layers = [{id: 'background', type: 'background', paint: {'background-color': '#f2f1ec'}}];
+  if (base) {
+    sources.pale = {type: 'raster', tiles: [GSI_PALE], tileSize: 256, maxzoom: 18, attribution: GSI_ATTR};
+    layers.push({id: 'pale', type: 'raster', source: 'pale'});
+  }
+  layers.push({id: 'data', type: 'raster', source: 'data', paint: {'raster-opacity': opacity, 'raster-resampling': smooth ? 'linear' : 'nearest'}});
+  return {version: 8, name, sources, layers};
+}
+
+export const keplerUrl = style => 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(style));
+
+/** kepler.gl 用に書き出せるか。書き出せないときは理由を返す */
+export function keplerProblem(info, url) {
+  if (!info) return '読み込み中です。';
+  if (info.epsg !== 3857) return 'kepler.gl 用に書き出せるのは、Web メルカトル（EPSG:3857）の GeoTIFF だけです。';
+  if (!url) return '公開した GeoTIFF の URL を入力してください。';
+  // kepler.gl は https で動くので、http の URL は読めない（手元の確認用の localhost だけは通す）
+  if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url)) return 'URL は https:// で始まるものにしてください。';
+  return '';
+}
+
+/** 確認用ページ（MapLibre 3.6.2）へのリンク */
+export function keplerPreviewHref(style, center, zoom) {
+  return `kepler/preview-maplibre3.html#${center[0].toFixed(4)}/${center[1].toFixed(4)}/${zoom.toFixed(2)}/${keplerUrl(style)}`;
 }
