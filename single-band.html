@@ -445,7 +445,8 @@ const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'
   onRender: mode => {
     if (!stats) return;
     const problem = keplerProblem(info, keplerCogUrl());
-    keplerNote(mode, problem ? null : keplerStyleNow(), problem, ['凡例は kepler.gl には出ません。', '背景地図なので、kepler.gl で読み込んだデータのレイヤーより下に描かれます。']);
+    keplerNote(mode, problem ? null : keplerStyleNow(), problem, ['凡例は kepler.gl には出ません。', '背景地図なので、kepler.gl で読み込んだデータのレイヤーより下に描かれます。',
+      ...(D.file ? ['kepler.gl の地図は、データの場所へ自動では移動しません。'] : [])]);
   }});
 /* ---- kepler.gl 用 ---- */
 function keplerCogUrl() { return D.file ? $('cog-url').value.trim() : new URL(DATA_URL, location.href).href; }

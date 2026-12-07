@@ -440,7 +440,9 @@ new ol.Map({target: 'map', layers: [layer], view: source.getView()});
 const renderCode = bindCode({tabs: $('codetabs'), pre: $('code'), copy: $('copy'), copied: $('copied'), text: codeText,
   onRender: mode => {
     const problem = keplerProblem(info, keplerCogUrl());
-    keplerNote(mode, problem ? null : keplerStyleNow(), problem, S.view === 'index' ? ['凡例は kepler.gl には出ません。'] : []);
+    keplerNote(mode, problem ? null : keplerStyleNow(), problem, [
+      D.file ? 'kepler.gl の地図は、データの場所へ自動では移動しません。範囲が狭いデータは、場所まで地図を動かして拡大してください。' : 'kepler.gl の地図は、データの場所へ自動では移動しません。富士山の周辺まで地図を動かして拡大してください。',
+      ...(S.view === 'index' ? ['凡例は kepler.gl には出ません。'] : [])]);
   }});
 /* ---- kepler.gl 用 ---- */
 function keplerCogUrl() { return D.file ? $('cog-url').value.trim() : new URL(DATA_URL, location.href).href; }

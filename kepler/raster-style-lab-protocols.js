@@ -107,6 +107,8 @@ async function reliefTile(url, signal) {
 /* ---- labcog:// ---- */
 
 const WORLD = 20037508.342789244;
+// 1タイルで読む画素数の上限（縮小版のない大きな GeoTIFF を丸ごと読まないように）
+const MAX_WINDOW = 4e6;
 const cogCache = new Map();
 const warned = new Set();
 
@@ -127,7 +129,8 @@ const subfileTypeOf = image => {
 function openCog(GeoTIFF, url) {
   if (!cogCache.has(url)) {
     const job = (async () => {
-      const tiff = await GeoTIFF.fromUrl(url);
+      // geotiff.js 3 系は既定ではまとめて読まないので、ブロックの大きさを指定する
+      const tiff = await GeoTIFF.fromUrl(url, {blockSize: 65536, cacheSize: 100});
       const base = await tiff.getImage(0);
       const epsg = geoKeysOf(base).ProjectedCSTypeGeoKey;
       if (epsg !== 3857) throw new Error(`座標系が Web メルカトル（EPSG:3857）ではありません: ${url}`);
@@ -145,7 +148,8 @@ function openCog(GeoTIFF, url) {
       const nodata = base.getGDALNoData();
       return {originX, originY, levels, nodata};
     })();
-    job.catch(() => cogCache.delete(url));
+    // 失敗はしばらく覚えておき、タイルごとに開き直さない
+    job.catch(() => setTimeout(() => cogCache.get(url) === job && cogCache.delete(url), 30000));
     cogCache.set(url, job);
   }
   return cogCache.get(url);
@@ -189,21 +193,31 @@ async function rgbaToPng(rgba) {
   return (await canvas.convertToBlob({type: 'image/png'})).arrayBuffer();
 }
 
-async function cogTile(GeoTIFF, url, signal) {
+const abortError = () => new DOMException('Aborted', 'AbortError');
+
+async function cogTile(GeoTIFF, url, signal, retried = false) {
+  try {
+    return await drawCogTile(GeoTIFF, url, signal);
+  } catch (e) {
+    if ((signal && signal.aborted) || (e && e.name === 'AbortError')) throw abortError();
+    // 隣のタイルの取り消しに巻き込まれて読み込みが失敗することがあるので、1回だけやり直す
+    if (!retried) return cogTile(GeoTIFF, url, signal, true);
+    // エラーにすると地図全体の読み込み失敗として扱われるので、透明なタイルを返す
+    warnOnce(url.replace(/#.*/, '').replace(/^labcog:\/\/\d+\/\d+\/\d+\//, ''), e && e.message);
+    return rgbaToPng(emptyTile());
+  }
+}
+
+async function drawCogTile(GeoTIFF, url, signal) {
   const m = url.match(/^labcog:\/\/(\d+)\/(\d+)\/(\d+)\/([^#]+)#(.+)$/);
   if (!m) throw new Error(`labcog: URL の形が違います: ${url.slice(0, 80)}`);
   const [z, x, y] = [+m[1], +m[2], +m[3]];
   const src = decodeURIComponent(m[4]);
   const spec = JSON.parse(decodeURIComponent(m[5]));
   const out = emptyTile();
-  let cog;
-  try {
-    cog = await openCog(GeoTIFF, src);
-  } catch (e) {
-    // エラーにすると地図全体の読み込み失敗として扱われるので、透明なタイルを返す
-    warnOnce(src, e.message);
-    return rgbaToPng(out);
-  }
+  const ramp = spec.kind === 'rgb' ? null : makeRamp(spec);
+  const cog = await openCog(GeoTIFF, src);
+  if (signal && signal.aborted) throw abortError();
 
   // タイルの範囲（EPSG:3857）
   const size = (WORLD * 2) / 2 ** z;
@@ -219,23 +233,28 @@ async function cogTile(GeoTIFF, url, signal) {
   const px0 = (minX - cog.originX) / level.rx;
   const py0 = (cog.originY - maxY) / level.ry;
   const step = size / TILE_SIZE / level.rx;
+  const stepY = size / TILE_SIZE / level.ry;
   const wx0 = Math.max(0, Math.floor(px0));
   const wy0 = Math.max(0, Math.floor(py0));
   const wx1 = Math.min(level.width, Math.ceil(px0 + step * TILE_SIZE));
-  const wy1 = Math.min(level.height, Math.ceil(py0 + step * TILE_SIZE));
+  const wy1 = Math.min(level.height, Math.ceil(py0 + stepY * TILE_SIZE));
   if (wx1 <= wx0 || wy1 <= wy0) return rgbaToPng(out);
 
   const bands = spec.kind === 'rgb' ? spec.bands : spec.kind === 'index' ? [spec.a, spec.b] : [spec.band];
   const samples = [...new Set(bands)].map(n => n - 1);
+  if ((wx1 - wx0) * (wy1 - wy0) * samples.length > MAX_WINDOW) {
+    warnOnce(`${src}#size`, `縮小版（オーバービュー）がないため、このズームでは表示しません: ${src}`);
+    return rgbaToPng(out);
+  }
   const read = await level.image.readRasters({window: [wx0, wy0, wx1, wy1], samples, interleave: false, signal});
+  if (signal && signal.aborted) throw abortError();
   const ww = wx1 - wx0;
   const arr = n => read[samples.indexOf(n - 1)];
   const nodata = cog.nodata;
-  const missing = v => v !== v || v === nodata;
-  const ramp = spec.kind === 'rgb' ? null : makeRamp(spec);
+  const missing = v => !Number.isFinite(v) || v === nodata;
 
   for (let j = 0; j < TILE_SIZE; j++) {
-    const sy = Math.floor(py0 + (j + 0.5) * step);
+    const sy = Math.floor(py0 + (j + 0.5) * stepY);
     if (sy < wy0 || sy >= wy1) continue;
     for (let i = 0; i < TILE_SIZE; i++) {
       const sx = Math.floor(px0 + (i + 0.5) * step);
@@ -244,11 +263,13 @@ async function cogTile(GeoTIFF, url, signal) {
       const o = (j * TILE_SIZE + i) * 4;
       if (spec.kind === 'rgb') {
         const r = arr(spec.bands[0])[k];
-        if (missing(r)) continue;
+        const g = arr(spec.bands[1])[k];
+        const b = arr(spec.bands[2])[k];
+        if (missing(r) || missing(g) || missing(b)) continue;
         const ch = v => 255 * Math.pow(Math.min(Math.max((v - spec.lo) / (spec.hi - spec.lo), 0), 1), 1 / spec.gamma);
         out[o] = ch(r);
-        out[o + 1] = ch(arr(spec.bands[1])[k]);
-        out[o + 2] = ch(arr(spec.bands[2])[k]);
+        out[o + 1] = ch(g);
+        out[o + 2] = ch(b);
       } else {
         let v;
         if (spec.kind === 'index') {
@@ -256,6 +277,7 @@ async function cogTile(GeoTIFF, url, signal) {
           const b = arr(spec.b)[k];
           if (missing(a) || missing(b) || a + b === 0) continue;
           v = (a - b) / (a + b);
+          if (!Number.isFinite(v)) continue;
         } else {
           v = arr(spec.band)[k];
           if (missing(v)) continue;
@@ -277,8 +299,8 @@ function asProtocol(load) {
       // MapLibre 3 系
       const controller = new AbortController();
       load(params.url, controller.signal).then(
-        data => second(null, data, null, null),
-        error => second(error)
+        data => !controller.signal.aborted && second(null, data, null, null),
+        error => !controller.signal.aborted && second(error)
       );
       return {cancel: () => controller.abort()};
     }
