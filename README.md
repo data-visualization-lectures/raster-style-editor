@@ -46,7 +46,7 @@ python3 -m http.server 8000
 
 GitHub Pages（`main` ブランチのルート）で配信しています。カスタムドメインはリポジトリ直下の `CNAME`（`raster-style-editor.dataviz.jp`）です。`main` に push すると反映されます。
 
-DNS は `dataviz.jp` のゾーン（Google Cloud DNS）に `raster-style-editor` の CNAME レコード（`data-visualization-lectures.github.io.`）があります。
+DNS は Squarespace の `dataviz.jp` のカスタムレコードで、ホスト `raster-style-editor` の CNAME を `data-visualization-lectures.github.io` に向けています。
 
 ## ブランチ
 
