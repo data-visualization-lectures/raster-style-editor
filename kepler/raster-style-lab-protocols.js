@@ -1,4 +1,4 @@
-// ラスター・データ・エディタ（https://github.com/n1n9-jp/raster-style-lab）が書き出すスタイルを、
+// ラスター・データ・エディタ（https://github.com/n1n9-jp/raster-style-editor）が書き出すスタイルを、
 // MapLibre GL JS で描くためのタイル変換。
 //
 //   gsidem://<標高タイルのURL>
