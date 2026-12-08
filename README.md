@@ -12,13 +12,45 @@ GIS のラスターデータの見た目を、つまみを動かしながら決�
 
 単バンドと衛星画像の書き出しは、スタイル定義とページ全体（OpenLayers）と、kepler.gl 用です。
 
-## 使い方
+## 識別子
 
-`index.html` を静的サーバーで配信して開きます。ビルドは不要です。
+データ可視化の道具箱（dataviz.jp）の **viz スコープ** のサブスク利用者向けです。
+
+- `appName`: `raster-style-editor`
+- `scope`: `viz`
+- `projectBackend`: `none`（プロジェクト保存・シェアなし）
+- 本番 URL: `https://raster-style-editor.dataviz.jp/`
+- 紹介ページ: `https://www.dataviz.jp/raster-style-editor/`
+- Git: `https://github.com/data-visualization-lectures/raster-style-editor.git`（`main`）
+
+## 認証と計測
+
+3つのページ（`index.html`、`single-band.html`、`imagery.html`）の `<head>` で、共通の `supabase.v1.js` と `dataviz-auth-client.v1.js` をこの順に読みます。`window.DATAVIZ_HEADER_CONFIG = { requiredScope: 'viz' }` で viz スコープを要求します。
+
+- 共通ヘッダー（`<dataviz-header>`）は高さ 48px の固定表示です。`lab.css` の `body{padding-top:48px}` で重なりを避けています。
+- GA4 は `dataviz-auth-client` が `*.dataviz.jp` 上で自動で読み込みます（測定 ID `G-7NYMBRBRWZ`）。ページに gtag を書き足しません。
+- `kepler/preview-maplibre3.html` は見え方を確かめるための補助ページで、認証は入れていません。
+
+## ローカル確認
+
+ビルドは不要です。静的サーバーで配信して開きます。
 
 ```
 python3 -m http.server 8000
 ```
+
+- `http://localhost:8000/?auth_debug`（未ログインでもリダイレクトされないよう、必ず `?auth_debug` を付けます）
+- `python3 -m http.server` は Range リクエストに対応していないため、衛星画像のサンプル（Cloud Optimized GeoTIFF の部分読み）は読み込みに失敗します。確かめるときは Range に対応したサーバー（例: `npx http-server`）を使います。
+
+## デプロイ
+
+GitHub Pages（`main` ブランチのルート）で配信しています。カスタムドメインはリポジトリ直下の `CNAME`（`raster-style-editor.dataviz.jp`）です。`main` に push すると反映されます。
+
+DNS は `dataviz.jp` のゾーン（Google Cloud DNS）に `raster-style-editor` の CNAME レコード（`data-visualization-lectures.github.io.`）があります。
+
+## ブランチ
+
+README に別の指定がないため `main` を使います。
 
 ## データと描画
 

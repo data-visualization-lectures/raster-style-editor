@@ -7,6 +7,8 @@
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
+/* 共通ヘッダー（dataviz-header、固定 48px）の下から始める */
+body{padding-top:48px}
 body{background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 440px;grid-template-rows:100%}
 #mapwrap{position:relative;min-width:0}
 #map{position:absolute;inset:0;background:var(--soft)}
