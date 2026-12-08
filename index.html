@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ラスター可視化ラボ｜標高</title>
+<title>ラスター・データ・エディタ｜標高</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css">
 <link rel="stylesheet" href="lab.css">
 </head>
@@ -20,7 +20,7 @@
 
 <aside id="panel">
   <nav class="tabs" aria-label="題材"><a class="on" href="index.html" aria-current="page">標高</a><a href="single-band.html">単バンド</a><a href="imagery.html">衛星画像</a></nav>
-  <h1>ラスター可視化ラボ</h1>
+  <h1>ラスター・データ・エディタ</h1>
   <p class="lead">つまみを動かして見た目を決め、その設定を MapLibre のコードとして持ち出します。</p>
 
   <section>
@@ -423,7 +423,7 @@ function buildKeplerStyle(){
     sources.pale = {type:'raster', tiles:[GSI_PALE], tileSize:256, maxzoom:18, attribution:GSI_ATTR};
     layers.push({id:'pale', type:'raster', source:'pale', paint:{'raster-opacity':S.base.opacity}});
   }
-  return {version:8, name:'ラスター可視化ラボ（標高）', sources, layers};
+  return {version:8, name:'ラスター・データ・エディタ（標高）', sources, layers};
 }
 function keplerUrl(){ return 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(buildKeplerStyle())); }
 function renderKeplerNote(){

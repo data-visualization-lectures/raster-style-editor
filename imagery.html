@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ラスター可視化ラボ｜衛星画像</title>
+<title>ラスター・データ・エディタ｜衛星画像</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
 <link rel="stylesheet" href="lab.css">
 </head>
@@ -20,7 +20,7 @@
 
 <aside id="panel">
   <nav class="tabs" aria-label="題材"><a href="index.html">標高</a><a href="single-band.html">単バンド</a><a class="on" href="imagery.html" aria-current="page">衛星画像</a></nav>
-  <h1>ラスター可視化ラボ</h1>
+  <h1>ラスター・データ・エディタ</h1>
   <p class="lead">波長ごとの明るさ（バンド）を複数持つ衛星画像を、色に組み立てます。</p>
 
   <section>
@@ -395,7 +395,7 @@ function keplerSpec() {
   return {kind: 'index', a: S.a, b: S.x, step: cc.map((c, i) => [i === 0 ? null : b[i - 1], c.slice(1)])};
 }
 function keplerStyleNow() {
-  return keplerStyle({info, url: keplerCogUrl(), spec: keplerSpec(), smooth: false, name: 'ラスター可視化ラボ（衛星画像）'});
+  return keplerStyle({info, url: keplerCogUrl(), spec: keplerSpec(), smooth: false, name: 'ラスター・データ・エディタ（衛星画像）'});
 }
 function codeText(mode) {
   if (mode === 'kepler') {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ラスター可視化ラボ｜単バンド</title>
+<title>ラスター・データ・エディタ｜単バンド</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
 <link rel="stylesheet" href="lab.css">
 </head>
@@ -21,7 +21,7 @@
 
 <aside id="panel">
   <nav class="tabs" aria-label="題材"><a href="index.html">標高</a><a class="on" href="single-band.html" aria-current="page">単バンド</a><a href="imagery.html">衛星画像</a></nav>
-  <h1>ラスター可視化ラボ</h1>
+  <h1>ラスター・データ・エディタ</h1>
   <p class="lead">1つの数値だけを持つラスター（ここでは国勢調査の人口密度）に、色を割り当てます。</p>
 
   <section>
@@ -391,7 +391,7 @@ function keplerSpec() {
 }
 function keplerStyleNow() {
   return keplerStyle({info, url: keplerCogUrl(), spec: keplerSpec(), opacity: S.opacity, smooth: S.smooth, base: S.base && D.baseOk,
-    name: 'ラスター可視化ラボ（単バンド）'});
+    name: 'ラスター・データ・エディタ（単バンド）'});
 }
 function codeText(mode) {
   if (!stats) return '';

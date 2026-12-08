@@ -1,4 +1,4 @@
-// ラスター可視化ラボ：単バンドと衛星画像のページで共有する部品
+// ラスター・データ・エディタ：単バンドと衛星画像のページで共有する部品
 
 export const GSI_PALE = 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png';
 export const GSI_ATTR = '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>';
